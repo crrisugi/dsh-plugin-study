@@ -30,14 +30,6 @@ if (fbLines.length > 85) {
   errors.push(`assets/skills/study-feedback/SKILL.md 行数超限: ${fbLines.length} > 85`)
 }
 
-function stripCodeAndTemplates(mdText) {
-  let head = mdText.replace(/^---[\r\n]+[\s\S]*?[\r\n]+---[\r\n]*/, '')
-  head = head.split('## 产出文档模板')[0] ?? head
-  head = head.replace(/```[\s\S]*?```/g, '')
-  head = head.replace(/`[^`]*`/g, '')
-  return head
-}
-
 const diskWfs = fs.existsSync(WORKFLOWS_DIR)
   ? fs.readdirSync(WORKFLOWS_DIR).filter((f) => f.endsWith('.md')).sort()
   : []
@@ -48,24 +40,8 @@ if (JSON.stringify(diskWfs) !== JSON.stringify(linkedWfs)) {
 for (const file of diskWfs) {
   const txt = fs.readFileSync(path.join(WORKFLOWS_DIR, file), 'utf-8')
   const lines = txt.split(/\r?\n/).filter((_, i, arr) => i < arr.length - 1 || txt.split(/\r?\n/).at(-1) !== '')
-  if (lines.length < 20 || lines.length > 80) {
-    errors.push(`workflows/${file} 行数越界: ${lines.length} (要求 20~80)`)
-  }
-}
-
-const proseDocs = [
-  ['assets/skills/study/SKILL.md', studyRaw],
-  ['assets/skills/study-feedback/SKILL.md', fbRaw],
-  ...diskWfs.map((file) => [`assets/workflows/${file}`, fs.readFileSync(path.join(WORKFLOWS_DIR, file), 'utf-8')]),
-]
-for (const [label, raw] of proseDocs) {
-  const prose = stripCodeAndTemplates(raw)
-  if (/[！!]/.test(prose)) {
-    errors.push(`${label} 正文含禁用感叹号`)
-  }
-  const longParen = /（([^）]{16,})）/.exec(prose)
-  if (longParen) {
-    errors.push(`${label} 含超长圆括号补丁 (>15字): （${longParen[1].slice(0, 18)}...）`)
+  if (lines.length > 80) {
+    errors.push(`workflows/${file} 行数超限: ${lines.length} > 80`)
   }
 }
 

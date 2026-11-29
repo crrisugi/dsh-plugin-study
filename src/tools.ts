@@ -149,7 +149,7 @@ export function createStudyTools(opts: {
   const readWorkflowTool = defineTool({
     name: 'study_read_workflow',
     description:
-      '按需读取内置的 3 份伴学专项流程细则：long-corpus（百页长卷总图）、plotting（对口图型选型、原图搬运与绘图快检）、archiving（自然讲义落盘与双模板）。',
+      '按需读取内置的 3 份伴学专项流程细则：long-corpus（百页长卷总图）、plotting（图示来源、工具分流与绘图快检）、archiving（自然讲义落盘与双模板）。',
     parameters: {
       workflow: {
         type: 'string',
@@ -218,7 +218,7 @@ export function createStudyTools(opts: {
           warnings: {
             type: 'array',
             items: { type: 'string' },
-            description: 'plot_helper 或 check_svg.py 返回的布局碰撞与配色自检提醒。',
+            description: 'plot_helper 或 check_svg.py 返回的布局碰撞与规范快检提醒。',
           },
         },
       },
@@ -338,7 +338,7 @@ export function createStudyTools(opts: {
       topicTitle: {
         type: 'string',
         required: true,
-        description: '伴学主题简短标题（一句话概括要搞懂什么）。',
+        description: '伴学主题简短标题（平实概括要搞懂什么）。',
       },
       material: {
         type: 'string',
@@ -357,7 +357,7 @@ export function createStudyTools(opts: {
       coreProblem: {
         type: 'string',
         required: true,
-        description: '两三句简明概括的核心问题。',
+        description: '简明概括的核心问题。',
       },
       toyExampleRange: {
         type: 'string',
