@@ -39,18 +39,27 @@ export function CardPreview(props: { readonly detail: CardDetailView }): ReactNo
   const renderedSvgs = new Set<string>()
 
   let inFence = false
+  let fenceLang = ''
   let fenceLines: string[] = []
   let quoteLines: string[] = []
   let keyIdx = 0
 
   const flushFence = () => {
-    if (fenceLines.length === 0) return
+    if (fenceLines.length === 0) {
+      fenceLang = ''
+      return
+    }
+    const isMermaid = fenceLang === 'mermaid'
     blocks.push(
-      <pre key={`code-${keyIdx++}`} className="dsh-study-code-block">
-        <code>{fenceLines.join('\n')}</code>
-      </pre>,
+      <div key={`code-wrap-${keyIdx++}`}>
+        {isMermaid ? <div className="dsh-study-code-lang">Mermaid 图表</div> : null}
+        <pre className="dsh-study-code-block">
+          <code>{fenceLines.join('\n')}</code>
+        </pre>
+      </div>,
     )
     fenceLines = []
+    fenceLang = ''
   }
 
   const flushQuote = () => {
@@ -79,6 +88,7 @@ export function CardPreview(props: { readonly detail: CardDetailView }): ReactNo
         inFence = false
       } else {
         inFence = true
+        fenceLang = trimmed.slice(3).trim().toLowerCase()
       }
       continue
     }

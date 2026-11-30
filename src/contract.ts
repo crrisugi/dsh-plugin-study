@@ -1,4 +1,4 @@
-export const WORKFLOW_TOPICS = ['long-corpus', 'plotting', 'archiving'] as const
+export const WORKFLOW_TOPICS = ['long-corpus', 'plotting', 'archiving', 'profile'] as const
 
 export type WorkflowTopic = (typeof WORKFLOW_TOPICS)[number]
 
@@ -13,6 +13,7 @@ export interface BlueprintCardItem {
   readonly status: CardStatus
   readonly probeStatus?: ProbeStatus | undefined
   readonly probeReason?: string | undefined
+  readonly takeaway?: string | undefined
   readonly archivedName?: string
 }
 
@@ -23,6 +24,7 @@ export interface BlueprintView {
   readonly material: string
   readonly depthMode: string
   readonly coreProblem: string
+  readonly probedSummary: string
   readonly prerequisites: readonly string[]
   readonly toyExampleRange: string
   readonly toyExampleValues: string

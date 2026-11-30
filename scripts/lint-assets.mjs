@@ -9,7 +9,6 @@ const WORKFLOWS_DIR = path.join(ASSETS_DIR, 'workflows')
 const STUDY_MD = path.join(ASSETS_DIR, 'skills', 'study', 'SKILL.md')
 const FEEDBACK_MD = path.join(ASSETS_DIR, 'skills', 'study-feedback', 'SKILL.md')
 const PLOT_HELPER = path.join(ASSETS_DIR, 'python', 'plot_helper.py')
-const CHECK_SVG = path.join(ASSETS_DIR, 'python', 'check_svg.py')
 const CHECK_NOTES = path.join(ASSETS_DIR, 'python', 'check_notes.py')
 
 const errors = []
@@ -53,7 +52,6 @@ if (diskRefs.length > 0 || linkedRefs.length > 0) {
 
 for (const reqFile of [
   PLOT_HELPER,
-  CHECK_SVG,
   CHECK_NOTES,
   path.join(ASSETS_DIR, 'python', 'pyproject.toml'),
   path.join(ASSETS_DIR, 'python', 'uv.lock'),
@@ -64,6 +62,9 @@ for (const reqFile of [
   if (!fs.existsSync(reqFile)) {
     errors.push(`缺失核心发版资产: ${path.relative(ROOT, reqFile)}`)
   }
+}
+if (fs.existsSync(path.join(ASSETS_DIR, 'python', 'check_svg.py'))) {
+  errors.push('assets/python/check_svg.py 已裁撤归位，不应残留')
 }
 
 const pkgJson = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf-8'))
@@ -84,7 +85,7 @@ for (const lang of ['en', 'zh']) {
   }
 }
 
-const privRe = /(?:[A-Za-z]:[/\\]Users[/\\]|\/(?:Users|home)\/[a-zA-Z0-9_\u4e00-\u9fa5]+)/i
+const privRe = /(?:[A-Za-z]:[/\\](?:Users|DESKTOP)|\/(?:Users|home)\/[a-zA-Z0-9_\u4e00-\u9fa5]+)/i
 for (const dir of [path.join(ROOT, 'src'), ASSETS_DIR]) {
   const walk = (d) => {
     for (const entry of fs.readdirSync(d, { withFileTypes: true })) {

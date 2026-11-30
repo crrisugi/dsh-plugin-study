@@ -33,15 +33,20 @@ export interface StudyBlueprintTabProps {
   readonly onOpenChat?: (() => void) | undefined
 }
 
-function statusLabel(status: BlueprintCardItem['status']): { text: string; cls: string } {
-  if (status === 'done') return { text: '已归档', cls: 'dsh-study-status-done' }
-  if (status === 'active') return { text: '推演中', cls: 'dsh-study-status-active' }
+function statusLabel(card: BlueprintCardItem): { text: string; cls: string } {
+  if (card.status === 'done') {
+    return {
+      text: card.archivedName ? '已归档' : '已学完',
+      cls: 'dsh-study-status-done',
+    }
+  }
+  if (card.status === 'active') return { text: '推演中', cls: 'dsh-study-status-active' }
   return { text: '待学', cls: 'dsh-study-status-pending' }
 }
 
 function probeLabel(probeStatus: BlueprintCardItem['probeStatus']): string | null {
-  if (probeStatus === 'probed') return '已摸底'
-  if (probeStatus === 'skipped') return '免摸底直进'
+  if (probeStatus === 'probed') return '已探针'
+  if (probeStatus === 'skipped') return '免探针直进'
   if (probeStatus === 'pending') return '待探测'
   return null
 }
@@ -190,6 +195,13 @@ export function StudyBlueprintTab(props: StudyBlueprintTabProps): ReactNode {
           <button
             type="button"
             className="dsh-study-btn"
+            onClick={() => void handleCopyPrompt('toolbar:profile', '/study 画像')}
+          >
+            {copiedKey === 'toolbar:profile' ? '已复制' : '个人画像'}
+          </button>
+          <button
+            type="button"
+            className="dsh-study-btn"
             onClick={() => void refresh()}
             disabled={loading}
           >
@@ -247,13 +259,15 @@ export function StudyBlueprintTab(props: StudyBlueprintTabProps): ReactNode {
         <div className="dsh-study-empty">
           <div style={{ fontWeight: 600, marginBottom: '6px' }}>暂无进行中的伴学脉络</div>
           <div>
-            在对话框输入 <code>/study</code> 并附上公式截图、论文段落或源码，选定深度档位后，此处将自动同步卡片路线、已学主线进度与矢量配图预览。
+            在对话框输入 <code>/study</code> 并附上公式截图、论文段落或源码，完成前置探针后，此处将自动同步摸底学情、卡片路线、单卡推进收获与矢量配图预览（输入 <code>/study 画像</code> 可查看或提炼本地个人认知画像）。
           </div>
         </div>
       ) : (
         <>
           <div className="dsh-study-meta-row">
-            <span className="dsh-study-badge">{activeBlueprint.depthMode}</span>
+            {activeBlueprint.depthMode ? (
+              <span className="dsh-study-badge">{activeBlueprint.depthMode}</span>
+            ) : null}
             <span className="dsh-study-badge dsh-study-badge-muted">
               {activeBlueprint.source === 'session' ? '会话内伴读' : '工作区笔记'}
             </span>
@@ -270,9 +284,9 @@ export function StudyBlueprintTab(props: StudyBlueprintTabProps): ReactNode {
             </div>
           ) : null}
 
-          {activeBlueprint.coreProblem || activeBlueprint.material ? (
+          {activeBlueprint.coreProblem || activeBlueprint.material || activeBlueprint.probedSummary ? (
             <div className="dsh-study-section">
-              <div className="dsh-study-section-title">核心问题与材料</div>
+              <div className="dsh-study-section-title">核心问题与摸底学情</div>
               {activeBlueprint.material ? (
                 <div className="dsh-study-kv">
                   <strong>材料：</strong>
@@ -281,6 +295,12 @@ export function StudyBlueprintTab(props: StudyBlueprintTabProps): ReactNode {
               ) : null}
               {activeBlueprint.coreProblem ? (
                 <div className="dsh-study-kv">{activeBlueprint.coreProblem}</div>
+              ) : null}
+              {activeBlueprint.probedSummary ? (
+                <div className="dsh-study-kv">
+                  <strong>摸底学情：</strong>
+                  {activeBlueprint.probedSummary}
+                </div>
               ) : null}
             </div>
           ) : null}
@@ -306,7 +326,7 @@ export function StudyBlueprintTab(props: StudyBlueprintTabProps): ReactNode {
           {activeBlueprint.cards.length > 0 ? (
             <div className="dsh-study-card-list">
               {activeBlueprint.cards.map((card) => {
-                const st = statusLabel(card.status)
+                const st = statusLabel(card)
                 const probeTxt = probeLabel(card.probeStatus)
                 const cardCls =
                   card.status === 'active'
@@ -331,6 +351,12 @@ export function StudyBlueprintTab(props: StudyBlueprintTabProps): ReactNode {
                       </div>
                     </div>
                     <div className="dsh-study-card-summary">{card.summary}</div>
+                    {card.takeaway ? (
+                      <div style={{ marginTop: '4px', fontSize: '12px' }}>
+                        <strong>收获：</strong>
+                        {card.takeaway}
+                      </div>
+                    ) : null}
                     {card.probeReason ? (
                       <div style={{ marginTop: '4px', fontSize: '11.5px', opacity: 0.72 }}>
                         前置判断：{card.probeReason}
@@ -350,16 +376,9 @@ export function StudyBlueprintTab(props: StudyBlueprintTabProps): ReactNode {
                             <button
                               type="button"
                               className="dsh-study-btn"
-                              onClick={() => void handleCopyPrompt(`${card.id}:archive`, '先落盘')}
+                              onClick={() => void handleCopyPrompt(`${card.id}:finish`, '先停下收尾')}
                             >
-                              {copiedKey === `${card.id}:archive` ? '已复制「先落盘」' : '复制「先落盘」'}
-                            </button>
-                            <button
-                              type="button"
-                              className="dsh-study-btn"
-                              onClick={() => void handleCopyPrompt(`${card.id}:skip`, '跳过存盘，继续')}
-                            >
-                              {copiedKey === `${card.id}:skip` ? '已复制「跳过存盘」' : '复制「跳过存盘，继续」'}
+                              {copiedKey === `${card.id}:finish` ? '已复制「先停下收尾」' : '复制「先停下收尾」'}
                             </button>
                           </>
                         ) : null}

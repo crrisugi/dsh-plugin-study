@@ -8,8 +8,9 @@ export interface SyncBlueprintInput {
   readonly topicTitle: string
   readonly material?: string | undefined
   readonly notesDir?: string | undefined
-  readonly depthMode: string
+  readonly depthMode?: string | undefined
   readonly coreProblem: string
+  readonly probedSummary?: string | undefined
   readonly prerequisites?: readonly string[] | undefined
   readonly toyExampleRange?: string | undefined
   readonly toyExampleValues?: string | undefined
@@ -22,6 +23,7 @@ export interface SyncBlueprintInput {
     readonly status?: CardStatus | undefined
     readonly probeStatus?: ProbeStatus | undefined
     readonly probeReason?: string | undefined
+    readonly takeaway?: string | undefined
     readonly archivedName?: string | undefined
   }[]
 }
@@ -70,7 +72,7 @@ const FENCE_OPEN_RE = /^[ ]{0,3}(`{3,}|~{3,})/
 const LIST_MARKER_RE = /^([ ]*)((?:[-*+]|\d{1,9}[.)])[ ]+)/
 const INLINE_OR_DISPLAY_MATH_RE = /(?<!\\)\$\$|(?<!\\)\$[^$\n]+(?<!\\)\$/
 const UNESCAPED_DOUBLE_DOLLAR_RE = /(?<!\\)\$\$/
-const COLOR_CODE_RE = /(?:\\textcolor\b|\\color\s*\{|<span\b[^>]*\bcolor\s*:)/i
+const UNSAVED_TAG_RE = /\s*[（(]\s*未落盘\s*[）)]\s*$/
 
 const CARD_ID_BODY_SRC =
   '[0-9]+(?:\\.[1-9][0-9]*)?_0(?:\\.[1-9][0-9]*)?|[0-9]+(?:\\.0(?:[A-Za-z]|\\.[0-9]+)?|\\.[1-9][0-9]*)?'
@@ -178,8 +180,9 @@ function findArchivedFileForCard(cardId: string, archivedFiles: readonly string[
   return archivedFiles.find((f) => extractCardTokenFromFileName(f) === targetToken)
 }
 
-function parseSkippedCardTokens(markdown: string): Set<string> {
+function parseRecapInfo(markdown: string): { skipped: Set<string>; takeaways: Map<string, string> } {
   const skipped = new Set<string>()
+  const takeaways = new Map<string, string>()
   const lines = markdown.split(/\r?\n/)
   let inRecap = false
   for (const line of lines) {
@@ -193,15 +196,21 @@ function parseSkippedCardTokens(markdown: string): Set<string> {
     if (/^##\s+\S/.test(stripped)) {
       break
     }
-    if (!stripped.includes('未落盘')) {
-      continue
-    }
     const m = RECAP_ENTRY_CARD_RE.exec(line)
-    if (m?.[1]) {
-      skipped.add(normalizeCardToken(m[1]))
+    if (!m?.[1]) continue
+    const token = normalizeCardToken(m[1])
+    if (stripped.includes('未落盘')) {
+      skipped.add(token)
+    }
+    const colonIdx = stripped.indexOf('：') >= 0 ? stripped.indexOf('：') : stripped.indexOf(':')
+    if (colonIdx >= 0) {
+      const cleanNote = stripped.slice(colonIdx + 1).replace(UNSAVED_TAG_RE, '').trim()
+      if (cleanNote) {
+        takeaways.set(token, cleanNote)
+      }
     }
   }
-  return skipped
+  return { skipped, takeaways }
 }
 
 function stripCodeBlocks(markdown: string): string {
@@ -358,13 +367,14 @@ export function parseBlueprintMarkdown(
   const lines = markdown.split(/\r?\n/)
   let topicTitle = opts.fallbackTopic
   let material = ''
-  let depthMode = '标准推演'
+  let depthMode = ''
   let coreProblem = ''
+  let probedSummary = ''
   const prerequisites: string[] = []
   let toyExampleRange = ''
   let toyExampleValues = ''
   const cards: BlueprintCardItem[] = []
-  const skippedTokens = parseSkippedCardTokens(markdown)
+  const { skipped: skippedTokens, takeaways } = parseRecapInfo(markdown)
 
   const h1 = lines.find((l) => l.startsWith('# '))
   if (h1) {
@@ -382,6 +392,8 @@ export function parseBlueprintMarkdown(
       if (depthMatch?.[1]) depthMode = depthMatch[1].trim()
     } else if (/^-\s*\*\*核心问题\*\*[：:]/.test(trimmed)) {
       coreProblem = trimmed.replace(/^-\s*\*\*核心问题\*\*[：:]\s*/, '').trim()
+    } else if (/^-\s*\*\*摸底学情(?:与待补盲区)?\*\*[：:]/.test(trimmed)) {
+      probedSummary = trimmed.replace(/^-\s*\*\*摸底学情(?:与待补盲区)?\*\*[：:]\s*/, '').trim()
     } else if (/^-\s*\*\*先直接拿来用的前提\*\*[：:]/.test(trimmed)) {
       const rest = trimmed.replace(/^-\s*\*\*先直接拿来用的前提\*\*[：:]\s*/, '').trim()
       if (rest) prerequisites.push(rest)
@@ -403,6 +415,7 @@ export function parseBlueprintMarkdown(
         const matchedFile = findArchivedFileForCard(id, opts.archivedFiles)
         const token = extractCardTokenFromId(id)
         const isSkipped = token !== null && skippedTokens.has(token)
+        const takeaway = token !== null ? takeaways.get(token) : undefined
         const resolvedArchive = matchedFile ?? totalCardArchived
         cards.push({
           id,
@@ -410,6 +423,7 @@ export function parseBlueprintMarkdown(
           summary,
           isCore,
           status: resolvedArchive || isSkipped ? 'done' : 'pending',
+          ...(takeaway ? { takeaway } : {}),
           ...(resolvedArchive ? { archivedName: resolvedArchive } : {}),
         })
       }
@@ -431,6 +445,7 @@ export function parseBlueprintMarkdown(
     material,
     depthMode,
     coreProblem,
+    probedSummary,
     prerequisites,
     toyExampleRange,
     toyExampleValues,
@@ -466,14 +481,17 @@ export class BlueprintStore {
       this.customNotesDirs.add(cleanNotesDir)
     }
 
+    const prevCardMap = new Map(existing?.view.cards.map((item) => [item.id, item]) ?? [])
     const cards: BlueprintCardItem[] = input.cards.map((c) => {
       const normId = normalizeCardId(c.id)
+      const prevCard = prevCardMap.get(normId)
       const status: CardStatus =
         c.status ?? (activeId && normId === activeId ? 'active' : 'pending')
       const safeArchived =
         c.archivedName && isSafeSingleSegment(c.archivedName) && c.archivedName.toLowerCase().endsWith('.md')
           ? c.archivedName
           : undefined
+      const cleanTakeaway = c.takeaway?.trim() || prevCard?.takeaway
       return {
         id: normId,
         title: c.title,
@@ -482,6 +500,7 @@ export class BlueprintStore {
         status,
         ...(c.probeStatus ? { probeStatus: c.probeStatus } : {}),
         ...(c.probeReason ? { probeReason: c.probeReason } : {}),
+        ...(cleanTakeaway ? { takeaway: cleanTakeaway } : {}),
         ...(safeArchived ? { archivedName: safeArchived } : {}),
       }
     })
@@ -490,10 +509,11 @@ export class BlueprintStore {
       key: `session:${input.sessionId}`,
       source: 'session',
       topicTitle: input.topicTitle.trim(),
-      material: input.material?.trim() ?? '',
-      depthMode: input.depthMode.trim() || '标准推演',
+      material: input.material?.trim() ?? existing?.view.material ?? '',
+      depthMode: input.depthMode?.trim() ?? existing?.view.depthMode ?? '',
       coreProblem: input.coreProblem.trim(),
-      prerequisites: input.prerequisites ?? [],
+      probedSummary: input.probedSummary?.trim() ?? existing?.view.probedSummary ?? '',
+      prerequisites: input.prerequisites ?? existing?.view.prerequisites ?? [],
       toyExampleRange: input.toyExampleRange?.trim() ?? '',
       toyExampleValues: input.toyExampleValues?.trim() ?? '',
       currentCardId: activeId,
@@ -525,8 +545,9 @@ export class BlueprintStore {
           source: 'session',
           topicTitle: '当前会话伴学配图',
           material: '',
-          depthMode: '靶向直答 / 会话伴学',
+          depthMode: '',
           coreProblem: '',
+          probedSummary: '',
           prerequisites: [],
           toyExampleRange: '',
           toyExampleValues: '',
@@ -568,14 +589,40 @@ export class BlueprintStore {
         diskSvgs = []
       }
       const totalCardArchived = archivedFiles.find((f) => f.startsWith('01_全篇脉络总卡'))
+      let diskProbedSummary = ''
+      let diskTakeaways = new Map<string, string>()
+      try {
+        const rawBp = await fs.readFile(path.join(safe.absDir, '00_伴学脉络蓝图.md'), 'utf-8')
+        const parsedBp = parseBlueprintMarkdown(rawBp, {
+          key: view.key,
+          fallbackTopic: view.topicTitle,
+          archivedFiles,
+          svgAssets: diskSvgs,
+          updatedAt: view.updatedAt,
+        })
+        diskProbedSummary = parsedBp.probedSummary
+        diskTakeaways = parseRecapInfo(rawBp).takeaways
+      } catch {
+        // Ignore missing blueprint file during early session sync
+      }
       const cards = view.cards.map((c) => {
-        if (c.archivedName) return c
-        const matchedFile = findArchivedFileForCard(c.id, archivedFiles)
+        const token = extractCardTokenFromId(c.id)
+        const diskNote = token !== null ? diskTakeaways.get(token) : undefined
+        const matchedFile = c.archivedName ?? findArchivedFileForCard(c.id, archivedFiles)
         const resolved = matchedFile ?? (c.status === 'done' ? totalCardArchived : undefined)
-        return resolved ? { ...c, archivedName: resolved } : c
+        return {
+          ...c,
+          ...(!c.takeaway && diskNote ? { takeaway: diskNote } : {}),
+          ...(resolved ? { archivedName: resolved } : {}),
+        }
       })
       const mergedSvgs = [...new Set([...view.svgAssets, ...diskSvgs])]
-      return { ...view, cards, svgAssets: mergedSvgs }
+      return {
+        ...view,
+        probedSummary: view.probedSummary || diskProbedSummary,
+        cards,
+        svgAssets: mergedSvgs,
+      }
     } catch {
       return view
     }
@@ -765,7 +812,7 @@ export class BlueprintStore {
     let skippedTokens = new Set<string>()
     try {
       const rawBp = await fs.readFile(bpPath, 'utf-8')
-      skippedTokens = parseSkippedCardTokens(rawBp)
+      skippedTokens = parseRecapInfo(rawBp).skipped
       const parsed = parseBlueprintMarkdown(rawBp, {
         key: `ws:${safe.relPosix}`,
         fallbackTopic: path.basename(safe.absDir),
@@ -827,9 +874,6 @@ export class BlueprintStore {
           } else {
             warnings.push(`${matchedFile} 图片路径 "${rawTarget}" 未遵循相对路径 assets/卡XX_图名.<后缀> 约定。`)
           }
-        }
-        if (COLOR_CODE_RE.test(prose)) {
-          warnings.push(`${matchedFile} 正文含禁用公式或文字染色代码。`)
         }
         const indentedMath = findIndentedMathLines(mdText)
         if (indentedMath.length > 0) {

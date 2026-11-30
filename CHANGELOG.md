@@ -2,6 +2,21 @@
 
 All notable changes to `dsh-plugin-study` will be documented in this file.
 
+## [0.6.0] - 2026-12-01
+
+### Added
+- **个人认知画像与卡点池工作流接入（`assets/workflows/profile.md`）**：
+  - `WORKFLOW_TOPICS` 与 `study_read_workflow` 新增 `'profile'` 路由，支持在用户主目录 `~/.study/` 下纯本地维护常驻热只读个人画像 `profile.md` 与冷追加卡点池 `friction_pool.md`（支持伴学中途口头要求、旁路显式调用或收尾确认入池，并通过 `/study 画像` 去学科专词凝练画像，全程绝不外发）。
+- **右侧栏「伴学脉络」抽屉摸底学情与单卡收获透视**：
+  - `BlueprintStore` 与 `study_sync_blueprint` 新增 `probedSummary`（摸底学情与待补盲区）及每卡 `takeaway`（一行推进收获）同步与磁盘自动解析；抽屉细分 `已学完`（仅记蓝图未写单卡）与 `已归档`（已生成单卡 `.md` 可预览）状态徽章，提供快捷复制「继续 / 先停下收尾 / `/study 画像`」入口及 `CardPreview` 的 `Mermaid` 图表头展示。
+
+### Changed
+- **全量同步 `study` 伴学规程至 `v0.6.0`（主干收敛至 `51` 行）**：
+  - 撤除开局三档深度选单与独立靶向直答双轨，`study_sync_blueprint` 将 `depthMode` 改为可选兼容并移除旧底座算例入参；
+  - 落地“开局主线底座摸底并落盘 `00_伴学脉络蓝图.md` + 跨卡新条件承接核验 + 推进中途仅记一行收获、收尾按需逐张分步原稿归档”新四步循环；
+  - 图示路由单轨化：无公式纯文字流程、时序与依赖图直接内联原生 `Mermaid` 代码块，科学配图与含公式框图统一走 `study_render_plot(plotCode)`（升级 `plot_helper.py` 支持字面量 `$` 自动转义与连线穿框检测，移除已淘汰的 `rawSvg` 分支与 `check_svg.py`）；
+  - `assets/skills/study-feedback/SKILL.md` 与 GitHub Issue 模板移除已废除的 `<模式·深度>` 字段，补齐个体卡点归本地卡点池边界提示与 `profile` 加载状态记录。
+
 ## [0.5.2] - 2026-11-30
 
 ### Changed

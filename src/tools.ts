@@ -108,36 +108,6 @@ function runUvPython(projectDir: string, scriptPath: string, signal?: AbortSigna
   return runProcess('uv', ['run', '--project', projectDir, scriptPath], env, signal)
 }
 
-async function runCheckSvgScript(pyProjectDir: string, svgAbsPath: string, signal?: AbortSignal): Promise<string[]> {
-  const checkScript = path.join(pyProjectDir, 'check_svg.py')
-  const env: NodeJS.ProcessEnv = {
-    ...process.env,
-    PYTHONDONTWRITEBYTECODE: '1',
-    PYTHONIOENCODING: 'utf-8',
-  }
-  const candidates: Array<[string, string[]]> = [
-    ['python', [checkScript, svgAbsPath]],
-    ['python3', [checkScript, svgAbsPath]],
-    ['uv', ['run', '--project', pyProjectDir, 'python', checkScript, svgAbsPath]],
-  ]
-  for (const [cmd, args] of candidates) {
-    try {
-      const res = await runProcess(cmd, args, env, signal)
-      if (res.code === 0) return []
-      const raw = (res.stderr || res.stdout).trim()
-      return raw
-        .split(/\r?\n/)
-        .map((line) => line.replace(/^-\s*/, '').trim())
-        .filter((line) => line.length > 0 && !line.startsWith('[FAIL]'))
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException).code
-      if (code === 'ENOENT') continue
-      return []
-    }
-  }
-  return []
-}
-
 export function createStudyTools(opts: {
   store: BlueprintStore
   getWorkingDirectory?: (() => WorkingDirectoryServiceLike | undefined) | undefined
@@ -149,13 +119,13 @@ export function createStudyTools(opts: {
   const readWorkflowTool = defineTool({
     name: 'study_read_workflow',
     description:
-      '按需读取内置的 3 份伴学专项流程细则：long-corpus（百页长卷总图）、plotting（图示来源、工具分流与绘图快检）、archiving（自然讲义落盘与双模板）。',
+      '按需读取内置的 4 份伴学专项流程细则：long-corpus（百页长卷总图）、plotting（科学绘图与原图展示）、archiving（蓝图维护与单卡按需分步落盘）、profile（个人认知画像与卡点池）。',
     parameters: {
       workflow: {
         type: 'string',
         enum: [...WORKFLOW_TOPICS],
         required: true,
-        description: '流程文件名（不含 .md 后缀）：long-corpus、plotting 或 archiving。',
+        description: '流程文件名（不含 .md 后缀）：long-corpus、plotting、archiving 或 profile。',
       },
     },
     output: {
@@ -184,22 +154,19 @@ export function createStudyTools(opts: {
   const renderPlotTool = defineTool({
     name: 'study_render_plot',
     description:
-      '在受控沙箱中调用内置 plot_helper.py（经 uv）或写入手写圆角状态 <svg>，导出紧凑 .svg 矢量图并返回 Markdown 引用路径。',
+      '在受控沙箱中调用内置 plot_helper.py（经 uv）绘制科学曲线、热力图、几何矢量或含数学公式框图，自动文字转曲并防撞体检后导出紧凑 .svg 矢量图，返回 Markdown 引用路径（无公式纯文字流程图请直接输出 Mermaid 代码块）。',
     timeoutMs: 60_000,
     parameters: {
       plotCode: {
         type: 'string',
+        required: true,
         description:
-          'Python 绘图代码（用于曲线、谱图、热力图、几何矢量及含分式/导数/矩阵等复杂公式的结构框图；已预导入 numpy as np、matplotlib.pyplot as plt、plot_helper as ph；将最终画布赋给变量 fig 即可自动导出）。与 rawSvg 二选一。',
-      },
-      rawSvg: {
-        type: 'string',
-        description: '用于中文、代码短词与简单符号为主的流程、状态或时序框图的柔和浅底圆角 <svg>...</svg> 矢量源码（含复杂公式请改走 plotCode）。与 plotCode 二选一。',
+          'Python 绘图代码（已预导入 numpy as np、matplotlib.pyplot as plt、plot_helper as ph；将最终画布赋给变量 fig 即可自动导出）。',
       },
       svgPath: {
         type: 'string',
         description:
-          '工作区相对保存路径（仅确认落盘时使用，如 ./学习伴学/傅里叶光学/assets/卡01_相量.svg）。讲卡展示、靶向直答与纯会话伴读省略以存入临时目录。',
+          '工作区相对保存路径（仅收尾确认归档时使用，如 ./学习伴学/傅里叶光学/assets/卡01_相量.svg）。伴读展示与纯会话伴读省略以存入临时目录。',
       },
       caption: {
         type: 'string',
@@ -218,7 +185,7 @@ export function createStudyTools(opts: {
           warnings: {
             type: 'array',
             items: { type: 'string' },
-            description: 'plot_helper 或 check_svg.py 返回的布局碰撞与规范快检提醒。',
+            description: 'plot_helper 返回的布局碰撞、穿框或越界快检提醒。',
           },
         },
       },
@@ -240,6 +207,11 @@ export function createStudyTools(opts: {
       const cwd = wdSvc ? await wdSvc.ensure((exec as { agent?: unknown }).agent, exec.signal) : process.cwd()
       opts.store.recordSessionCwd(sessionId, cwd)
 
+      const plotCode = typeof args.plotCode === 'string' ? args.plotCode.trim() : ''
+      if (!plotCode) {
+        throw new Error('plotCode must be a non-empty Python script')
+      }
+
       const fallbackName = `study_plot_${Date.now()}.svg`
       const target = resolveSafeOutputSvgPath(cwd, args.svgPath, fallbackName)
       const caption = args.caption?.trim() || '伴学矢量配图'
@@ -247,75 +219,60 @@ export function createStudyTools(opts: {
       let finalSvg = ''
       let scriptStdout = ''
       let warnings: string[] = []
-      let isRawSvg = false
-      if (args.rawSvg && args.rawSvg.trim()) {
-        isRawSvg = true
-        const cleaned = stripDangerousSvgMarkup(args.rawSvg.trim())
-        if (!cleaned.includes('<svg')) {
-          throw new Error('rawSvg must contain a valid <svg> root element')
-        }
-        finalSvg = cleaned
-      } else if (args.plotCode && args.plotCode.trim()) {
-        const tmpSandbox = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-study-py-'))
+      const tmpSandbox = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-study-py-'))
+      try {
+        const pyFile = path.join(tmpSandbox, 'render_job.py')
+        const tmpSvg = path.join(tmpSandbox, 'out.svg')
+        const helperDirPosix = pyProjectDir.replace(/\\/g, '/')
+        const tmpSvgPosix = tmpSvg.replace(/\\/g, '/')
+        const wrapper = [
+          'import pathlib, sys',
+          `sys.path.insert(0, ${JSON.stringify(helperDirPosix)})`,
+          'import numpy as np',
+          'import matplotlib.pyplot as plt',
+          'import plot_helper as ph',
+          `__study_out_svg = pathlib.Path(${JSON.stringify(tmpSvgPosix)})`,
+          plotCode,
+          'if not __study_out_svg.exists():',
+          '    _target_fig = globals().get("fig") or plt.gcf()',
+          '    ph.save_svg(_target_fig, __study_out_svg)',
+          '',
+        ].join('\n')
+        await fs.writeFile(pyFile, wrapper, 'utf-8')
+        let res: { code: number; stdout: string; stderr: string }
         try {
-          const pyFile = path.join(tmpSandbox, 'render_job.py')
-          const tmpSvg = path.join(tmpSandbox, 'out.svg')
-          const helperDirPosix = pyProjectDir.replace(/\\/g, '/')
-          const tmpSvgPosix = tmpSvg.replace(/\\/g, '/')
-          const wrapper = [
-            'import pathlib, sys',
-            `sys.path.insert(0, ${JSON.stringify(helperDirPosix)})`,
-            'import numpy as np',
-            'import matplotlib.pyplot as plt',
-            'import plot_helper as ph',
-            `__study_out_svg = pathlib.Path(${JSON.stringify(tmpSvgPosix)})`,
-            args.plotCode,
-            'if not __study_out_svg.exists():',
-            '    _target_fig = globals().get("fig") or plt.gcf()',
-            '    ph.save_svg(_target_fig, __study_out_svg)',
-            '',
-          ].join('\n')
-          await fs.writeFile(pyFile, wrapper, 'utf-8')
-          let res: { code: number; stdout: string; stderr: string }
-          try {
-            res = await runUvPython(pyProjectDir, pyFile, exec.signal)
-          } catch (err) {
-            const code = (err as NodeJS.ErrnoException).code
-            if (code === 'ENOENT') {
-              throw new Error('未检测到 uv 环境，请先安装 uv (https://docs.astral.sh/uv/) 后再运行科学配图。')
-            }
-            throw err
+          res = await runUvPython(pyProjectDir, pyFile, exec.signal)
+        } catch (err) {
+          const code = (err as NodeJS.ErrnoException).code
+          if (code === 'ENOENT') {
+            throw new Error('未检测到 uv 环境，请先安装 uv (https://docs.astral.sh/uv/) 后再运行科学配图。')
           }
-          if (res.code !== 0) {
-            throw new Error(`Python 绘图执行失败 (exit ${res.code}):\n${res.stderr || res.stdout}`)
-          }
-          scriptStdout = res.stdout.trim()
-          if (res.stderr.includes('[plot_helper 自检提示]')) {
-            warnings = res.stderr
-              .split(/\r?\n/)
-              .filter((line) => line.includes('[plot_helper 自检提示]'))
-              .flatMap((line) =>
-                line
-                  .replace(/^.*\[plot_helper 自检提示\]\s*/, '')
-                  .split('；')
-                  .map((s) => s.trim())
-                  .filter(Boolean),
-              )
-          }
-          finalSvg = await fs.readFile(tmpSvg, 'utf-8')
-        } finally {
-          await fs.rm(tmpSandbox, { recursive: true, force: true }).catch(() => {})
+          throw err
         }
-      } else {
-        throw new Error('Either plotCode or rawSvg must be provided')
+        if (res.code !== 0) {
+          throw new Error(`Python 绘图执行失败 (exit ${res.code}):\n${res.stderr || res.stdout}`)
+        }
+        scriptStdout = res.stdout.trim()
+        if (res.stderr.includes('[plot_helper 自检提示]')) {
+          warnings = res.stderr
+            .split(/\r?\n/)
+            .filter((line) => line.includes('[plot_helper 自检提示]'))
+            .flatMap((line) =>
+              line
+                .replace(/^.*\[plot_helper 自检提示\]\s*/, '')
+                .split('；')
+                .map((s) => s.trim())
+                .filter(Boolean),
+            )
+        }
+        finalSvg = stripDangerousSvgMarkup(await fs.readFile(tmpSvg, 'utf-8'))
+      } finally {
+        await fs.rm(tmpSandbox, { recursive: true, force: true }).catch(() => {})
       }
 
       await fs.mkdir(path.dirname(target.absPath), { recursive: true })
       assertNoPrivateGlyphs(finalSvg)
       await fs.writeFile(target.absPath, finalSvg.endsWith('\n') ? finalSvg : `${finalSvg}\n`, 'utf-8')
-      if (isRawSvg) {
-        warnings = await runCheckSvgScript(pyProjectDir, target.absPath, exec.signal)
-      }
       opts.store.recordSessionSvg(sessionId, target.assetName, finalSvg)
 
       const bytes = Buffer.byteLength(finalSvg, 'utf-8')
@@ -333,7 +290,7 @@ export function createStudyTools(opts: {
   const syncBlueprintTool = defineTool({
     name: 'study_sync_blueprint',
     description:
-      '将当前分卡伴学的脉络蓝图与各卡完成进度同步至右侧栏「伴学脉络」抽屉（排定蓝图及每卡确认归档后调用）。',
+      '将当前分卡伴学的脉络蓝图、摸底学情与各卡推进收获同步至右侧栏「伴学脉络」抽屉（排定蓝图、单卡学完及收尾归档后调用）。',
     parameters: {
       topicTitle: {
         type: 'string',
@@ -346,26 +303,20 @@ export function createStudyTools(opts: {
       },
       notesDir: {
         type: 'string',
-        description: '当前伴学笔记的工作区相对目录（如 "./学习伴学/傅里叶衍射" 或 "./notes/傅里叶衍射"；纯会话伴读不落盘时省略）。',
+        description: '当前伴学笔记的工作区相对目录（如 "./学习伴学/傅里叶衍射"；纯会话伴读不落盘时省略）。',
       },
       depthMode: {
         type: 'string',
-        enum: ['直觉速通', '标准推演', '深度精读'],
-        required: true,
-        description: '当前确认的默认深度档位。',
+        description: '可选，仅用于用户口头指定特定详略或兼容旧蓝图时标注。',
       },
       coreProblem: {
         type: 'string',
         required: true,
         description: '简明概括的核心问题。',
       },
-      toyExampleRange: {
+      probedSummary: {
         type: 'string',
-        description: '可选，兼容旧版蓝图或单卡固定示例的输入范围。',
-      },
-      toyExampleValues: {
-        type: 'string',
-        description: '可选，兼容旧版蓝图或单卡固定示例的基准数值。',
+        description: '摸底学情与待补盲区简述（对应 00_伴学脉络蓝图.md 第一节学情栏）。',
       },
       currentCardId: {
         type: 'string',
@@ -374,7 +325,7 @@ export function createStudyTools(opts: {
       cards: {
         type: 'array',
         required: true,
-        description: '按从简到繁排列的卡片清单。',
+        description: '按依赖递进排列的卡片清单。',
         items: {
           type: 'object',
           additionalProperties: false,
@@ -382,24 +333,28 @@ export function createStudyTools(opts: {
             id: { type: 'string', required: true, description: '如 "卡 01"、"卡 02_0.1"、"卡 01.1"' },
             title: { type: 'string', required: true, description: '卡片主题（先修卡括注“先修铺垫”；核心推导卡括注“核心”）' },
             summary: { type: 'string', required: true, description: '这一步主要搞懂什么' },
-            isCore: { type: 'boolean', description: '是否为核心推导卡' },
+            isCore: { type: 'boolean', description: '是否为核心推导或关键机制卡' },
             status: {
               type: 'string',
               enum: ['pending', 'active', 'done'],
-              description: '卡片当前状态',
+              description: '卡片当前状态（学完记入蓝图或已归档均传 done）',
             },
             probeStatus: {
               type: 'string',
               enum: ['pending', 'probed', 'skipped'],
-              description: '本卡前置摸底状态：probed(已摸底)、skipped(免摸底直进)、pending(待进卡探测)',
+              description: '本卡前置探针状态：probed(已探针)、skipped(免探针直进)、pending(待进卡探测)',
             },
             probeReason: {
               type: 'string',
-              description: '简短写明是否需要摸底的判断依据（如“张量积已在前序卡确认”或“需测模态分离”）',
+              description: '简短写明是否需要探针的依据',
+            },
+            takeaway: {
+              type: 'string',
+              description: '本卡学完后的一行推进收获（对应蓝图第三节记录）',
             },
             archivedName: {
               type: 'string',
-              description: '已归档落盘的笔记文件名（如 "卡01_空间脉冲响应.md"，跳过存盘或未归档时省略）',
+              description: '已归档落盘的单卡讲义文件名（如 "卡01_空间脉冲响应.md"，未归档单卡时省略）',
             },
           },
         },
@@ -448,6 +403,7 @@ export function createStudyTools(opts: {
         status?: CardStatus
         probeStatus?: ProbeStatus
         probeReason?: string
+        takeaway?: string
         archivedName?: string
       }>
       const notesDir = typeof args.notesDir === 'string' && args.notesDir.trim() ? args.notesDir.trim() : undefined
@@ -456,10 +412,9 @@ export function createStudyTools(opts: {
         topicTitle: String(args.topicTitle ?? ''),
         material: typeof args.material === 'string' ? args.material : undefined,
         notesDir,
-        depthMode: String(args.depthMode ?? '标准推演'),
+        depthMode: typeof args.depthMode === 'string' ? args.depthMode : undefined,
         coreProblem: String(args.coreProblem ?? ''),
-        toyExampleRange: typeof args.toyExampleRange === 'string' ? args.toyExampleRange : undefined,
-        toyExampleValues: typeof args.toyExampleValues === 'string' ? args.toyExampleValues : undefined,
+        probedSummary: typeof args.probedSummary === 'string' ? args.probedSummary : undefined,
         currentCardId: typeof args.currentCardId === 'string' && args.currentCardId ? args.currentCardId : null,
         cards: rawCards,
       })

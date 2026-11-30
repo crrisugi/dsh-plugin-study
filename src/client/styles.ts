@@ -177,6 +177,12 @@ const CSS_TEXT = `
   border-radius: 4px;
   background: var(--dsw-alias-bg-layer-1, rgba(148, 163, 184, 0.14));
 }
+.dsh-study-code-lang {
+  margin: 6px 0 2px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
 .dsh-study-code-block {
   margin: 6px 0;
   padding: 8px 10px;

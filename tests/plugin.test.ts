@@ -204,7 +204,7 @@ describe('trust fence', () => {
 })
 
 describe('study tools', () => {
-  it('reads all 3 bundled workflows and sanitizes rawSvg output', async () => {
+  it('reads all 4 bundled workflows and renders plotCode SVG output safely', async () => {
     const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-study-test-'))
     try {
       const store = new BlueprintStore()
@@ -220,7 +220,7 @@ describe('study tools', () => {
       const workflowTool = tools.find((t) => t.name === 'study_read_workflow')!
       const plotTool = tools.find((t) => t.name === 'study_render_plot')!
 
-      expect(WORKFLOW_TOPICS).toEqual(['long-corpus', 'plotting', 'archiving'])
+      expect(WORKFLOW_TOPICS).toEqual(['long-corpus', 'plotting', 'archiving', 'profile'])
       for (const workflow of WORKFLOW_TOPICS) {
         const res = (await workflowTool.execute({ workflow }, { agent: { id: 's1' } } as never)) as { content: string }
         expect(res.content.length).toBeGreaterThan(200)
@@ -228,27 +228,32 @@ describe('study tools', () => {
 
       const plotRes = (await plotTool.execute(
         {
-          rawSvg: '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script><rect width="10" height="10" onclick="alert(2)"/></svg>',
-          svgPath: './学习笔记/测试/assets/卡01_状态.svg',
+          plotCode: [
+            'fig, ax = ph.new_diagram()',
+            "b1 = ph.draw_box(ax, (2.6, 2.4), '输入场 $E_0$')",
+            "b2 = ph.draw_box(ax, (7.4, 2.4), '角谱 $A(k_x)$')",
+            "ph.flow_arrow(ax, b1, b2, label='FFT')",
+          ].join('\n'),
+          svgPath: './学习伴学/测试/assets/卡01_状态.svg',
           caption: '状态图',
         },
         { agent: { id: 's1' } } as never,
       )) as { path: string; markdownImage: string }
 
-      expect(plotRes.path).toBe('./学习笔记/测试/assets/卡01_状态.svg')
-      expect(plotRes.markdownImage).toBe('![状态图](./学习笔记/测试/assets/卡01_状态.svg)')
-      const written = await fs.readFile(path.join(tmpDir, '学习笔记/测试/assets/卡01_状态.svg'), 'utf-8')
+      expect(plotRes.path).toBe('./学习伴学/测试/assets/卡01_状态.svg')
+      expect(plotRes.markdownImage).toBe('![状态图](./学习伴学/测试/assets/卡01_状态.svg)')
+      const written = await fs.readFile(path.join(tmpDir, '学习伴学/测试/assets/卡01_状态.svg'), 'utf-8')
+      expect(written).toContain('<svg')
       expect(written).not.toContain('<script')
-      expect(written).not.toContain('onclick')
 
       await expect(
         plotTool.execute(
           {
-            rawSvg: '<svg xmlns="http://www.w3.org/2000/svg"><text style="font-family:STIXNonUnicode">\uE242</text></svg>',
+            plotCode: '   ',
           },
           { agent: { id: 's1' } } as never,
         ),
-      ).rejects.toThrow(/STIXNonUnicode/)
+      ).rejects.toThrow(/plotCode/)
     } finally {
       await fs.rm(tmpDir, { recursive: true, force: true })
     }
@@ -435,7 +440,11 @@ describe('study tools', () => {
       const bpContent = [
         '# 00｜学习脉络：跳过存盘测试',
         '',
-        '> **学习材料**：test.pdf ｜ **默认深度**：直觉速通',
+        '> **学习材料**：test.pdf',
+        '',
+        '## 一、核心问题、直接借用前提与摸底学情',
+        '- **核心问题**：核对末置分步归档前的未落盘卡解析',
+        '- **摸底学情与待补盲区**：单步求导已验实，含参积分需顺手拆细',
         '',
         '## 二、卡片学习顺序',
         '| 顺序 | 卡片主题 | 这一步主要搞懂什么 |',
@@ -444,7 +453,7 @@ describe('study tools', () => {
         '| 卡 02 | 进阶推导 | 核对关键公式 |',
         '',
         '## 三、已学主线与阶段收获',
-        '1. **卡 01（核心直觉）**：先立清基本直觉并给卡 02 铺垫。（未落盘）',
+        '- **卡 01（核心直觉）**：先立清基本直觉并给卡 02 铺垫。（未落盘）',
         '',
       ].join('\n')
       await fs.writeFile(path.join(notesDir, '00_伴学脉络蓝图.md'), bpContent, 'utf-8')
@@ -452,7 +461,13 @@ describe('study tools', () => {
       const store = new BlueprintStore()
       const list = await store.listBlueprints({ cwd: tmpDir })
       expect(list).toHaveLength(1)
-      expect(list[0]?.cards[0]).toMatchObject({ id: '卡 01', status: 'done' })
+      expect(list[0]?.depthMode).toBe('')
+      expect(list[0]?.probedSummary).toBe('单步求导已验实，含参积分需顺手拆细')
+      expect(list[0]?.cards[0]).toMatchObject({
+        id: '卡 01',
+        status: 'done',
+        takeaway: '先立清基本直觉并给卡 02 铺垫。',
+      })
       expect(list[0]?.cards[0]?.archivedName).toBeUndefined()
       expect(list[0]?.cards[1]).toMatchObject({ id: '卡 02', status: 'active' })
 
@@ -466,11 +481,11 @@ describe('study tools', () => {
         {
           topicTitle: '跳过存盘测试',
           notesDir: './学习伴学/跳过存盘',
-          depthMode: '直觉速通',
           coreProblem: '核对未落盘卡放行与缺卡告警',
+          probedSummary: '单步求导已验实，含参积分需顺手拆细',
           currentCardId: '',
           cards: [
-            { id: '卡 01', title: '核心直觉', summary: '建立直观理解', status: 'done' },
+            { id: '卡 01', title: '核心直觉', summary: '建立直观理解', status: 'done', takeaway: '立清基本直觉' },
             { id: '卡 02', title: '进阶推导', summary: '核对关键公式', status: 'done' },
           ],
         },
