@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-study",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "STEM & technical guided-study plugin for DeepSeek Harness — lightweight diagnostic probes, streamlined lecture derivations, controlled Matplotlib/SVG vector plotting, and a live right-sidebar blueprint drawer.",
   "author": "crrisugi",
   "license": "MIT",
