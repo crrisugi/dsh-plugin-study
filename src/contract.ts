@@ -1,4 +1,4 @@
-export const WORKFLOW_TOPICS = ['long-corpus', 'plotting', 'archiving', 'profile'] as const
+export const WORKFLOW_TOPICS = ['long-corpus', 'plotting', 'archiving'] as const
 
 export type WorkflowTopic = (typeof WORKFLOW_TOPICS)[number]
 

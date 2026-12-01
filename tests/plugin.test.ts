@@ -93,6 +93,80 @@ describe('blueprint store & markdown parser', () => {
     expect(view.cards[4]?.archivedName).toBeUndefined()
   })
 
+  it('parses v0.7.0 第X课 4-column blueprint format and matches 第XX课_ archived files', async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-lesson-mode-'))
+    try {
+      const notesDir = path.join(tmpDir, '学习伴学', '角谱传播')
+      await fs.mkdir(notesDir, { recursive: true })
+      const bp = [
+        '# 00｜角谱传播与传递函数（进行中）',
+        '> **材料出处**：goodman_ch3.pdf ｜ **符号约定**：exp(+ikz)',
+        '## 一、当前学情快照',
+        '- **已验实底座**：二维傅里叶变换线性与平移性质',
+        '- **曾卡壳与打通桥梁**：空间频率与波矢分量折算通过直角三角形投影打通',
+        '- **待补前置缺口**：无',
+        '## 二、动态教学计划',
+        '| 课次 | 主题与解决的问题 | 铺垫与拆课调整备注 | 状态 |',
+        '| :--- | :--- | :--- | :---: |',
+        '| 第 1_0.1 课 | 波矢几何投影 | 先修铺垫 | 已完成 |',
+        '| 第 1 课 | 亥姆霍兹频域常微分方程（核心） | 算清传播波与倏逝波分界 | 已完成 |',
+        '| 第 2 课 | 瑞利-索末菲卷积核对偶 | 对比空域核与频域乘子 | 待学 |',
+        '## 三、各课关键结论留底',
+        '- **第 1_0.1 课**：方向余弦平方和为 1 决定纵向波数实虚部切换。',
+        '- **第 1 课**：超出 1/λ 的高频分量呈指数衰减，不携带远场行波能量。',
+      ].join('\n')
+      await fs.writeFile(path.join(notesDir, '00_伴学脉络蓝图.md'), bp, 'utf-8')
+      await fs.writeFile(path.join(notesDir, '第01_0.1课_波矢几何投影.md'), '# 第 01_0.1 课｜波矢几何投影\n', 'utf-8')
+
+      const store = new BlueprintStore()
+      const views = await store.listBlueprints({ cwd: tmpDir })
+      expect(views).toHaveLength(1)
+      const view = views[0]!
+      expect(view.topicTitle).toBe('角谱传播与传递函数')
+      expect(view.material).toBe('goodman_ch3.pdf')
+      expect(view.probedSummary).toContain('已验实底座：二维傅里叶变换线性与平移性质')
+      expect(view.cards.map((c) => c.id)).toEqual(['第 01_0.1 课', '第 01 课', '第 02 课'])
+      expect(view.cards[0]).toMatchObject({
+        id: '第 01_0.1 课',
+        status: 'done',
+        archivedName: '第01_0.1课_波矢几何投影.md',
+        takeaway: '方向余弦平方和为 1 决定纵向波数实虚部切换。',
+      })
+      expect(view.cards[1]).toMatchObject({
+        id: '第 01 课',
+        status: 'done',
+        isCore: true,
+        takeaway: '超出 1/λ 的高频分量呈指数衰减，不携带远场行波能量。',
+      })
+      expect(view.cards[1]?.archivedName).toBeUndefined()
+      expect(view.currentCardId).toBe('第 02 课')
+      expect(view.cards[2]?.status).toBe('active')
+
+      const tools = createStudyTools({
+        store,
+        getWorkingDirectory: () => ({ ensure: async () => tmpDir }),
+      })
+      const syncTool = tools.find((t) => t.name === 'study_sync_blueprint')!
+      const syncRes = (await syncTool.execute(
+        {
+          topicTitle: '角谱传播与传递函数',
+          notesDir: './学习伴学/角谱传播',
+          coreProblem: '频域传播因子推导',
+          currentCardId: '第 02 课',
+          cards: [
+            { id: '第 1_0.1 课', title: '波矢几何投影', summary: '先修铺垫', status: 'done', archivedName: '第01_0.1课_波矢几何投影.md' },
+            { id: '第 1 课', title: '亥姆霍兹频域常微分方程（核心）', summary: '算清分界', status: 'done' },
+            { id: '第 2 课', title: '瑞利-索末菲卷积核对偶', summary: '对比对偶', status: 'active' },
+          ],
+        },
+        { agent: { id: 's-lesson' } } as never,
+      )) as { warnings?: string[] }
+      expect(syncRes.warnings).toBeUndefined()
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true })
+    }
+  })
+
   it('syncs session blueprints and reads workspace blueprints safely', async () => {
     const store = new BlueprintStore()
     const synced = store.syncSessionBlueprint({
@@ -204,7 +278,7 @@ describe('trust fence', () => {
 })
 
 describe('study tools', () => {
-  it('reads all 4 bundled workflows and renders plotCode SVG output safely', async () => {
+  it('reads all 3 bundled workflows and renders plotCode SVG output safely', async () => {
     const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-study-test-'))
     try {
       const store = new BlueprintStore()
@@ -220,7 +294,7 @@ describe('study tools', () => {
       const workflowTool = tools.find((t) => t.name === 'study_read_workflow')!
       const plotTool = tools.find((t) => t.name === 'study_render_plot')!
 
-      expect(WORKFLOW_TOPICS).toEqual(['long-corpus', 'plotting', 'archiving', 'profile'])
+      expect(WORKFLOW_TOPICS).toEqual(['long-corpus', 'plotting', 'archiving'])
       for (const workflow of WORKFLOW_TOPICS) {
         const res = (await workflowTool.execute({ workflow }, { agent: { id: 's1' } } as never)) as { content: string }
         expect(res.content.length).toBeGreaterThan(200)

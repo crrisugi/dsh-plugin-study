@@ -119,13 +119,13 @@ export function createStudyTools(opts: {
   const readWorkflowTool = defineTool({
     name: 'study_read_workflow',
     description:
-      '按需读取内置的 4 份伴学专项流程细则：long-corpus（百页长卷总图）、plotting（科学绘图与原图展示）、archiving（蓝图维护与单卡按需分步落盘）、profile（个人认知画像与卡点池）。',
+      '按需读取内置的 3 份伴学专项流程细则：long-corpus（长卷伴学总图）、plotting（科学绘图与原图展示）、archiving（结课独立讲义分步洗稿归档）。',
     parameters: {
       workflow: {
         type: 'string',
         enum: [...WORKFLOW_TOPICS],
         required: true,
-        description: '流程文件名（不含 .md 后缀）：long-corpus、plotting、archiving 或 profile。',
+        description: '流程文件名（不含 .md 后缀）：long-corpus、plotting 或 archiving。',
       },
     },
     output: {
@@ -166,7 +166,7 @@ export function createStudyTools(opts: {
       svgPath: {
         type: 'string',
         description:
-          '工作区相对保存路径（仅收尾确认归档时使用，如 ./学习伴学/傅里叶光学/assets/卡01_相量.svg）。伴读展示与纯会话伴读省略以存入临时目录。',
+          '工作区相对保存路径（仅收尾确认归档时使用，如 ./学习伴学/傅里叶光学/assets/第01课_相量.svg）。伴读展示与纯会话伴读省略以存入临时目录。',
       },
       caption: {
         type: 'string',
@@ -290,7 +290,7 @@ export function createStudyTools(opts: {
   const syncBlueprintTool = defineTool({
     name: 'study_sync_blueprint',
     description:
-      '将当前分卡伴学的脉络蓝图、摸底学情与各卡推进收获同步至右侧栏「伴学脉络」抽屉（排定蓝图、单卡学完及收尾归档后调用）。',
+      '将当前伴学的脉络蓝图、学情快照与各课关键结论同步至右侧栏「伴学脉络」抽屉（排定计划、单课学完及结课归档后调用）。',
     parameters: {
       topicTitle: {
         type: 'string',
@@ -316,45 +316,45 @@ export function createStudyTools(opts: {
       },
       probedSummary: {
         type: 'string',
-        description: '摸底学情与待补盲区简述（对应 00_伴学脉络蓝图.md 第一节学情栏）。',
+        description: '当前学情快照简述（对应 00_伴学脉络蓝图.md 第一节学情快照）。',
       },
       currentCardId: {
         type: 'string',
-        description: '当前正在推演的卡片编号（如 "卡 01"；全部结课时传空字符串）。',
+        description: '当前正在推演的课次编号（如 "第 01 课"，兼容 "卡 01"；全部结课时传空字符串）。',
       },
       cards: {
         type: 'array',
         required: true,
-        description: '按依赖递进排列的卡片清单。',
+        description: '按依赖递进排列的课次清单。',
         items: {
           type: 'object',
           additionalProperties: false,
           properties: {
-            id: { type: 'string', required: true, description: '如 "卡 01"、"卡 02_0.1"、"卡 01.1"' },
-            title: { type: 'string', required: true, description: '卡片主题（先修卡括注“先修铺垫”；核心推导卡括注“核心”）' },
-            summary: { type: 'string', required: true, description: '这一步主要搞懂什么' },
-            isCore: { type: 'boolean', description: '是否为核心推导或关键机制卡' },
+            id: { type: 'string', required: true, description: '如 "第 01 课"、"第 01_0.1 课"、"第 01.1 课"（兼容 "卡 01"）' },
+            title: { type: 'string', required: true, description: '课次主题' },
+            summary: { type: 'string', required: true, description: '解决的问题或铺垫拆课备注' },
+            isCore: { type: 'boolean', description: '是否为核心推导或关键机制课' },
             status: {
               type: 'string',
               enum: ['pending', 'active', 'done'],
-              description: '卡片当前状态（学完记入蓝图或已归档均传 done）',
+              description: '课次当前状态（已完成或已归档均传 done）',
             },
             probeStatus: {
               type: 'string',
               enum: ['pending', 'probed', 'skipped'],
-              description: '本卡前置探针状态：probed(已探针)、skipped(免探针直进)、pending(待进卡探测)',
+              description: '前置摸底状态：probed(已摸底)、skipped(免摸底)、pending(待摸底)',
             },
             probeReason: {
               type: 'string',
-              description: '简短写明是否需要探针的依据',
+              description: '简短写明铺垫或摸底依据',
             },
             takeaway: {
               type: 'string',
-              description: '本卡学完后的一行推进收获（对应蓝图第三节记录）',
+              description: '本课关键结论与前提留底（对应蓝图第三节记录）',
             },
             archivedName: {
               type: 'string',
-              description: '已归档落盘的单卡讲义文件名（如 "卡01_空间脉冲响应.md"，未归档单卡时省略）',
+              description: '已归档导出的独立讲义文件名（如 "第01课_空间脉冲响应.md"，未导出独立文件时省略）',
             },
           },
         },

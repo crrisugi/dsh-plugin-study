@@ -1,25 +1,25 @@
 # 伴学科学绘图与原图展示细则（DSH 插件版）
 
-由主干 [SKILL.md](../skills/study/SKILL.md) 在需要绘制科学配图（曲线、热力图、几何矢量、含数学公式框图）或搬运原件图示时调用 `study_read_workflow` 按需加载（无公式纯文字流程、时序或模块依赖图直接由主干内联 `Mermaid` 代码块，不走本规程）。
+由主干 [SKILL.md](../skills/study/SKILL.md) 在需要绘制科学配图（曲线、热力图、几何矢量、含数学公式框图）或搬运原件图示时调用 `study_read_workflow` 按需加载（无公式纯文字流程、时序或依赖图直接由主干内联 `Mermaid` 代码块，不走本规程）。
 
 ---
 
 ## 一、原图搬运与临时落点
 
 - **原件已有清晰图示**：现成独立图片直接复制到临时目录（不挪动原件）；嵌在整页或 PDF 中的清晰图能干净裁出就截取并裁掉图外原书图注行；截不出、模糊杂乱，或需合并多图补标关键分区与对比关系时，调用 `study_render_plot` 用 `plotCode` 重画 `.svg`。
-- **临时落点与图内底线**：伴读期间，调用 `study_render_plot` 一律省略 `svgPath` 存入系统临时目录，复制或截取的原图同样先放临时区，不提前写入工作区。曲线名、方向箭头与关键数值直接标在线或箭头旁，说明框放空白角不压线；单图配色克制，同卡多图同一量固定同色，图内正负号与字母跟正文算式一致。
+- **临时落点与图内底线**：伴读期间，调用 `study_render_plot` 一律省略 `svgPath` 存入系统临时目录，复制或截取的原图同样按 `第XX课_图名.<后缀>` 先放临时区，不提前写入工作区。曲线名、方向箭头与关键数值直接标在线或箭头旁，说明框放空白角不压线；单图配色克制，同课多图同一量固定同色，图内正负号与字母跟正文算式一致。
 
 ---
 
 ## 二、Python 绘图施工清单（`study_render_plot`）
 
-1. **内置底座接口**：`study_render_plot` 沙箱已预导入 `numpy as np`、`matplotlib.pyplot as plt`、`plot_helper as ph`；内置 `COLORS`、`BWR_CMAP`、`SEQ_CMAP`、`new_fig()`、`new_subplots(r,c)`、`new_3d_fig()`、`new_diagram()`、`vec2d`、`vec3d_drop`、`draw_box`、`flow_arrow`、`heatmap`、`note_box`、`label_point`；含公式框图优先用 `new_diagram / draw_box / flow_arrow` 横排紧凑绘制，框内只放关键短式，条件框连线指向作用节点，上下标用 `$...$`、中文放 `$...$` 外且不用 `\begin{...}`，末尾将画布赋给 `fig` 即自动碰撞自检并文字转曲导出精简 `.svg`。
-2. **脚本算准真值与自检**：数值曲线与几何矢量图在 `plotCode` 中由原式算出坐标、方向和特征点，并对关键正负、正交手性或极值关系加 `assert` 自检，不凭心算手填方向或象限标签；缺 `uv` 时直接提示用户先安装 `uv`。
-3. **碰撞复核与失败熔断**：工具返回 `[plot_helper 自检提示]` 碰撞、穿框或图例重叠提醒时调坐标或精简文案重跑，默认不读图检查；脚本报错或提示连续修 `2` 次仍未过时立即停手，改拆简图、改用数表或交用户定夺。
+1. **内置底座接口**：`study_render_plot` 沙箱已预导入 `numpy as np`、`matplotlib.pyplot as plt`、`plot_helper as ph`；内置 `COLORS`、`BWR_CMAP`、`SEQ_CMAP`、`new_fig()`、`new_subplots(r,c)`、`new_3d_fig()`、`new_diagram()`、`vec2d`、`vec3d_drop`、`draw_box`、`flow_arrow`、`heatmap`、`note_box`、`label_point`；含公式框图优先用 `new_diagram / draw_box / flow_arrow` 横排紧凑绘制，框内只放关键短式，条件框连线指向作用节点，图内标注严守本课已证事实，末尾将画布赋给 `fig` 即自动碰撞自检并文字转曲导出精简 `.svg`。
+2. **脚本算准真值与自检**：数值曲线与几何矢量图在 `plotCode` 中由原式算出坐标、方向和特征点，并对关键正负、正交手性或极值关系加 `assert` 自检，不凭心算手填方向或象限标签；缺 `uv` 时提示用户先安装 `uv`。
+3. **碰撞复核与失败熔断**：工具返回 `[plot_helper 自检提示]` 碰撞、穿框或图例重叠提醒时调坐标或精简文案重跑，常规图免读图检查；脚本报错或提示连修 `2` 次仍未过时立即停手，改拆简图、改用数表或交用户定夺。
 
 ---
 
 ## 三、原位展示与确认入库
 
 1. **对话原位展示**：回复正文中不裸贴 `<svg>` 源码标签，紧贴对应段落下方输出工具返回的标准 Markdown 图片引用 `` `![图注](路径)` `` 原位渲染。
-2. **确认落盘入库**：仅在用户收尾确认归档单卡讲义时，按 [archiving.md](archiving.md) 将对应卡配图存入目标目录 `assets/`。
+2. **确认落盘入库**：仅在用户确认导出独立讲义时，按 [archiving.md](archiving.md) 将对应课次配图存入目标目录 `assets/`。

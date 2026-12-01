@@ -76,13 +76,16 @@ const UNSAVED_TAG_RE = /\s*[（(]\s*未落盘\s*[）)]\s*$/
 
 const CARD_ID_BODY_SRC =
   '[0-9]+(?:\\.[1-9][0-9]*)?_0(?:\\.[1-9][0-9]*)?|[0-9]+(?:\\.0(?:[A-Za-z]|\\.[0-9]+)?|\\.[1-9][0-9]*)?'
+const LESSON_ID_RE = new RegExp(`^第\\s*(${CARD_ID_BODY_SRC})\\s*课(?![\\d.A-Za-z_])`)
+const LESSON_FILE_RE = new RegExp(`^第\\s*(${CARD_ID_BODY_SRC})\\s*课(?:[_\\-\\s]|$)`)
 const PLAN_CARD_RE = new RegExp(`(?:^|卡\\s*)(${CARD_ID_BODY_SRC})(?![\\d.A-Za-z_])`)
 const CARD_FILE_RE = new RegExp(`^卡\\s*(${CARD_ID_BODY_SRC})(?:[_\\-\\s]|$)`)
 const PREREQ_NEW_RE = /^(\d+)(?:\.([1-9]\d*))?_0\.([1-9]\d*)$/
 const PREREQ_OLD_UNDER_RE = /^(\d+)(?:\.([1-9]\d*))?_0$/
 const PREREQ_OLD_DOT_RE = /^(\d+)\.0(?:([A-Za-z])|\.(\d+))?$/
 const MAIN_CARD_RE = /^(\d+)(?:\.([1-9]\d*))?$/
-const RECAP_HEADING_RE = /^##\s+.*已学主线/
+const RECAP_HEADING_RE = /^##\s+.*(?:已学主线|结论留底)/
+const RECAP_ENTRY_LESSON_RE = new RegExp(`^\\s*(?:[-*+]|\\d+[.)])\\s*\\**第\\s*(${CARD_ID_BODY_SRC})\\s*课(?![\\d.A-Za-z_])`)
 const RECAP_ENTRY_CARD_RE = new RegExp(`^\\s*(?:[-*+]|\\d+[.)])\\s*\\**卡\\s*(${CARD_ID_BODY_SRC})(?![\\d.A-Za-z_])`)
 
 function isSupportedImageFile(name: string): boolean {
@@ -156,20 +159,30 @@ function normalizeCardToken(rawToken: string): string {
 }
 
 function normalizeCardId(raw: string): string {
-  const cleaned = raw.trim().replace(/^卡\s*/, '')
+  const trimmed = raw.trim()
+  const lm = LESSON_ID_RE.exec(trimmed)
+  if (lm?.[1]) {
+    return `第 ${normalizeCardToken(lm[1])} 课`
+  }
+  const cleaned = trimmed.replace(/^卡\s*/, '')
   const m = PLAN_CARD_RE.exec(cleaned)
-  if (!m?.[1]) return raw.trim()
+  if (!m?.[1]) return trimmed
   return `卡 ${normalizeCardToken(m[1])}`
 }
 
 function extractCardTokenFromId(cardId: string): string | null {
-  const cleaned = cardId.trim().replace(/^卡\s*/, '')
+  const trimmed = cardId.trim()
+  const lm = LESSON_ID_RE.exec(trimmed)
+  if (lm?.[1]) return normalizeCardToken(lm[1])
+  const cleaned = trimmed.replace(/^卡\s*/, '')
   const m = PLAN_CARD_RE.exec(cleaned)
   return m?.[1] ? normalizeCardToken(m[1]) : null
 }
 
 function extractCardTokenFromFileName(fileName: string): string | null {
   const stem = fileName.replace(/\.md$/i, '')
+  const lm = LESSON_FILE_RE.exec(stem)
+  if (lm?.[1]) return normalizeCardToken(lm[1])
   const m = CARD_FILE_RE.exec(stem)
   return m?.[1] ? normalizeCardToken(m[1]) : null
 }
@@ -187,6 +200,16 @@ function parseRecapInfo(markdown: string): { skipped: Set<string>; takeaways: Ma
   let inRecap = false
   for (const line of lines) {
     const stripped = line.trim()
+    if (stripped.startsWith('|') && !stripped.includes('---')) {
+      const cols = stripped
+        .split('|')
+        .map((c) => c.trim())
+        .filter((_, idx, arr) => idx > 0 && idx < arr.length - 1)
+      if (cols.length >= 4 && cols[0] && /\d+/.test(cols[0]) && /已完成/.test(cols[3] ?? '')) {
+        const tok = extractCardTokenFromId(cols[0])
+        if (tok) skipped.add(tok)
+      }
+    }
     if (!inRecap) {
       if (RECAP_HEADING_RE.test(stripped)) {
         inRecap = true
@@ -196,7 +219,7 @@ function parseRecapInfo(markdown: string): { skipped: Set<string>; takeaways: Ma
     if (/^##\s+\S/.test(stripped)) {
       break
     }
-    const m = RECAP_ENTRY_CARD_RE.exec(line)
+    const m = RECAP_ENTRY_LESSON_RE.exec(line) ?? RECAP_ENTRY_CARD_RE.exec(line)
     if (!m?.[1]) continue
     const token = normalizeCardToken(m[1])
     if (stripped.includes('未落盘')) {
@@ -380,13 +403,20 @@ export function parseBlueprintMarkdown(
   if (h1) {
     const idx = h1.indexOf('：')
     const colonIdx = idx >= 0 ? idx : h1.indexOf(':')
-    topicTitle = (colonIdx >= 0 ? h1.slice(colonIdx + 1) : h1.replace(/^#\s*/, '')).trim() || opts.fallbackTopic
+    if (colonIdx >= 0) {
+      topicTitle = h1.slice(colonIdx + 1).trim() || opts.fallbackTopic
+    } else {
+      const pipeIdx = h1.indexOf('｜') >= 0 ? h1.indexOf('｜') : h1.indexOf('|')
+      const rawTitle = pipeIdx >= 0 ? h1.slice(pipeIdx + 1) : h1.replace(/^#\s*/, '')
+      topicTitle = rawTitle.replace(/\s*[（(]\s*(?:进行中|已结课)\s*[）)]\s*$/, '').trim() || opts.fallbackTopic
+    }
   }
 
+  const snapshotParts: string[] = []
   for (const line of lines) {
     const trimmed = line.trim()
     if (trimmed.startsWith('>')) {
-      const matMatch = /\*\*学习材料\*\*[：:]\s*([^｜|]+)/.exec(trimmed)
+      const matMatch = /\*\*(?:学习材料|材料出处)\*\*[：:]\s*([^｜|]+)/.exec(trimmed)
       if (matMatch?.[1]) material = matMatch[1].trim()
       const depthMatch = /\*\*默认深度\*\*[：:]\s*(.+)$/.exec(trimmed)
       if (depthMatch?.[1]) depthMode = depthMatch[1].trim()
@@ -394,6 +424,11 @@ export function parseBlueprintMarkdown(
       coreProblem = trimmed.replace(/^-\s*\*\*核心问题\*\*[：:]\s*/, '').trim()
     } else if (/^-\s*\*\*摸底学情(?:与待补盲区)?\*\*[：:]/.test(trimmed)) {
       probedSummary = trimmed.replace(/^-\s*\*\*摸底学情(?:与待补盲区)?\*\*[：:]\s*/, '').trim()
+    } else if (/^-\s*\*\*(已验实底座|曾卡壳与打通桥梁|待补前置缺口)\*\*[：:]/.test(trimmed)) {
+      const sm = /^-\s*\*\*(已验实底座|曾卡壳与打通桥梁|待补前置缺口)\*\*[：:]\s*(.*)$/.exec(trimmed)
+      if (sm?.[1] && sm[2] && sm[2].trim() && sm[2].trim() !== '无') {
+        snapshotParts.push(`${sm[1]}：${sm[2].trim()}`)
+      }
     } else if (/^-\s*\*\*先直接拿来用的前提\*\*[：:]/.test(trimmed)) {
       const rest = trimmed.replace(/^-\s*\*\*先直接拿来用的前提\*\*[：:]\s*/, '').trim()
       if (rest) prerequisites.push(rest)
@@ -410,6 +445,9 @@ export function parseBlueprintMarkdown(
         const id = normalizeCardId(cols[0])
         const rawTitle = cols[1] ?? ''
         const summary = cols[2] ?? ''
+        const statusCell = cols.length >= 4 ? (cols[3] ?? '') : ''
+        const isDoneCol = /已完成/.test(statusCell)
+        const isActiveCol = /进行中|推演中/.test(statusCell)
         const isCore = /核心/.test(rawTitle)
         const totalCardArchived = opts.archivedFiles.find((f) => f.startsWith('01_全篇脉络总卡'))
         const matchedFile = findArchivedFileForCard(id, opts.archivedFiles)
@@ -417,25 +455,35 @@ export function parseBlueprintMarkdown(
         const isSkipped = token !== null && skippedTokens.has(token)
         const takeaway = token !== null ? takeaways.get(token) : undefined
         const resolvedArchive = matchedFile ?? totalCardArchived
+        const resolvedStatus: CardStatus =
+          resolvedArchive || isSkipped || isDoneCol ? 'done' : isActiveCol ? 'active' : 'pending'
         cards.push({
           id,
           title: rawTitle,
           summary,
           isCore,
-          status: resolvedArchive || isSkipped ? 'done' : 'pending',
+          status: resolvedStatus,
           ...(takeaway ? { takeaway } : {}),
           ...(resolvedArchive ? { archivedName: resolvedArchive } : {}),
         })
       }
     }
   }
+  if (!probedSummary && snapshotParts.length > 0) {
+    probedSummary = snapshotParts.join(' ｜ ')
+  }
 
   let currentCardId: string | null = null
-  const firstPendingIdx = cards.findIndex((c) => c.status === 'pending')
-  if (firstPendingIdx >= 0) {
-    const active = cards[firstPendingIdx]!
-    currentCardId = active.id
-    cards[firstPendingIdx] = { ...active, status: 'active' }
+  const explicitActiveIdx = cards.findIndex((c) => c.status === 'active')
+  if (explicitActiveIdx >= 0) {
+    currentCardId = cards[explicitActiveIdx]!.id
+  } else {
+    const firstPendingIdx = cards.findIndex((c) => c.status === 'pending')
+    if (firstPendingIdx >= 0) {
+      const active = cards[firstPendingIdx]!
+      currentCardId = active.id
+      cards[firstPendingIdx] = { ...active, status: 'active' }
+    }
   }
 
   return {

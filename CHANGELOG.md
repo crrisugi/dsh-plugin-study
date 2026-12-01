@@ -2,6 +2,18 @@
 
 All notable changes to `dsh-plugin-study` will be documented in this file.
 
+## [0.7.0] - 2026-12-01
+
+### Changed
+- **全量同步 `study` 伴学规程至 `v0.7.0`（主干精简至 `37` 行，完整保留三项 DSH 受控工具与右侧抽屉联动）**：
+  - **冷热阶段物理隔离与表达松绑**：日常授课仅常驻 `SKILL.md`、开局静默只读一次 `~/.study/profile.md` 并维护当前课题 `00_伴学脉络蓝图.md`；按会话真实时间轴顺排条文，清退全部修辞/语态黑白名单与 Markdown 排版硬锁；`archiving` 退居全部结课用户确认导出独立讲义时才按需加载。
+  - **三步教学主循环与两轮交互解耦**：首轮独立发 `1°` 前置摸底题，次轮写入三节式 `00_伴学脉络蓝图.md` 并同步右侧抽屉、仅向用户展示计划确认后再开讲首课；单课讲解轮零弹窗微件，课末回复 `1` 合并弹本课 `2°` 问题卡与下课新底座摸底，回复 `2` 跳过检测；未跟上时综合四源线索回退断点强化（强化后免追测）。
+  - **统一 `by the way` 旁路双分流与双池盲写**：课中或课末提问自动触发旁路并原位接回停顿点——`盲区追问` 刷新蓝图与抽屉并将典型表征误判只写不读追加至 `~/.study/friction_pool.md`；`提示词排障` 如实自查规程、当场在本会话解禁补齐并只写不读追加至 `~/.study/feedback_pool.md`。
+  - **右侧抽屉、`BlueprintStore` 与 Python 底座双制式兼容**：`src/blueprint-store.ts` 与 `assets/python/check_notes.py` 新增对 `第 01 课` / `第 01_0.1 课` 四列表蓝图、三栏学情快照及 `第01课_[概念名称].md` 讲义归档文件的原生解析（100% 向下兼容历史 `卡 01` / `卡01_` 归档目录）；`src/client/tab.tsx` 快捷按钮对齐课末 `1 / 2` 交互。
+
+### Removed
+- **裁撤 `/study 画像` 子命令与 `'profile'` 工作流**：从 `WORKFLOW_TOPICS`、`study_read_workflow`、`assets/workflows/` 与抽屉顶栏移除低频解耦的 `profile` 路由。
+
 ## [0.6.0] - 2026-12-01
 
 ### Added

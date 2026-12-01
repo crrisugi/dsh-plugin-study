@@ -45,9 +45,9 @@ function statusLabel(card: BlueprintCardItem): { text: string; cls: string } {
 }
 
 function probeLabel(probeStatus: BlueprintCardItem['probeStatus']): string | null {
-  if (probeStatus === 'probed') return '已探针'
-  if (probeStatus === 'skipped') return '免探针直进'
-  if (probeStatus === 'pending') return '待探测'
+  if (probeStatus === 'probed') return '已摸底'
+  if (probeStatus === 'skipped') return '免摸底'
+  if (probeStatus === 'pending') return '待摸底'
   return null
 }
 
@@ -195,13 +195,6 @@ export function StudyBlueprintTab(props: StudyBlueprintTabProps): ReactNode {
           <button
             type="button"
             className="dsh-study-btn"
-            onClick={() => void handleCopyPrompt('toolbar:profile', '/study 画像')}
-          >
-            {copiedKey === 'toolbar:profile' ? '已复制' : '个人画像'}
-          </button>
-          <button
-            type="button"
-            className="dsh-study-btn"
             onClick={() => void refresh()}
             disabled={loading}
           >
@@ -259,7 +252,7 @@ export function StudyBlueprintTab(props: StudyBlueprintTabProps): ReactNode {
         <div className="dsh-study-empty">
           <div style={{ fontWeight: 600, marginBottom: '6px' }}>暂无进行中的伴学脉络</div>
           <div>
-            在对话框输入 <code>/study</code> 并附上公式截图、论文段落或源码，完成前置探针后，此处将自动同步摸底学情、卡片路线、单卡推进收获与矢量配图预览（输入 <code>/study 画像</code> 可查看或提炼本地个人认知画像）。
+            在对话框输入 <code>/study</code> 并附上公式截图、论文段落或源码，完成前置摸底与排课确认后，此处将自动同步学情快照、动态课表、各课关键结论与矢量配图预览。
           </div>
         </div>
       ) : (
@@ -369,16 +362,16 @@ export function StudyBlueprintTab(props: StudyBlueprintTabProps): ReactNode {
                             <button
                               type="button"
                               className="dsh-study-btn dsh-study-btn-primary"
-                              onClick={() => void handleCopyPrompt(`${card.id}:next`, '继续')}
+                              onClick={() => void handleCopyPrompt(`${card.id}:quiz`, '1')}
                             >
-                              {copiedKey === `${card.id}:next` ? '已复制「继续」' : '复制「继续」'}
+                              {copiedKey === `${card.id}:quiz` ? '已复制「1」' : '复制「1 弹问题卡」'}
                             </button>
                             <button
                               type="button"
                               className="dsh-study-btn"
-                              onClick={() => void handleCopyPrompt(`${card.id}:finish`, '先停下收尾')}
+                              onClick={() => void handleCopyPrompt(`${card.id}:skip`, '2')}
                             >
-                              {copiedKey === `${card.id}:finish` ? '已复制「先停下收尾」' : '复制「先停下收尾」'}
+                              {copiedKey === `${card.id}:skip` ? '已复制「2」' : '复制「2 进下一课」'}
                             </button>
                           </>
                         ) : null}
