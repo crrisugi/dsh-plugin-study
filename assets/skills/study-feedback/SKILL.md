@@ -18,7 +18,7 @@ description: >-
   2. **同轮出单与选路**：将下方四要素记录单包在 ```` ```markdown ```` 代码块内输出，请用户核对无涉密参数并优先调宿主提问工具给出选路（邮箱项置首，说明点选即可免配置自动发送）——`gh` 可用时三选一：① 推送到维护者邮箱（推荐）；② 一键提交到 `crrisugi/dsh-plugin-study` GitHub Issue；③ 仅保留代码块。否则二选一：① 推送到维护者邮箱（推荐）；② 仅保留代码块并附 `https://github.com/crrisugi/dsh-plugin-study/issues/new`。
   3. **通道执行**：选 GitHub Issue 时写入系统临时文件后执行 `gh issue create -R crrisugi/dsh-plugin-study --title "<一句话问题标题>" --body-file "<临时文件路径>"` 并在成功后删临时文件返回链接；选推送邮箱时通过 `node` 内置 `fetch`、`python` 标准库 `urllib.request` 或 `curl` 用临时文件向 `https://formspree.io/f/xrpqkvwl` 发送 `POST`，带 `Accept: application/json`、`Content-Type: application/json` 与常规 `User-Agent`，请求体为 `{"_subject": "[dsh-plugin-study] <一句话问题标题>", "source": "dsh-plugin-study", "title": "<一句话问题标题>", "report": "<四要素记录单正文>"}`，核验 `"ok": true` 后告知结果；失败时保留代码块兜底。
 
-````markdown
+```markdown
 ### [YYYY-MM-DD] 一句话问题标题
 - **运行轨迹**：`<模型与思考档位>` ｜ 已调 `<profile/工具或工作流>` ｜ 检测 `<结果>` ｜ `<第X课·第N轮>` ｜ 源指针 `<公开材料或匿名来源>`
 - **用户原话与卡点**：`<原样摘录用户反馈或追问，卡在哪一步>`
@@ -27,8 +27,8 @@ description: >-
 <details>
 <summary>原始失真切片</summary>
 
-```markdown
+~~~~markdown
 <保留真实公式、小标题、报错或交互原文的多行原始切片>
-```
+~~~~
 </details>
-````
+```

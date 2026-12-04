@@ -2,6 +2,20 @@
 
 All notable changes to `dsh-plugin-study` will be documented in this file.
 
+## [0.7.3] - 2026-12-04
+
+### Changed
+- **全量同步 `study` 伴学规程至 `v0.7.3`（保持 `37` 行主干，完整保留 `study_read_workflow`、`study_render_plot`、`study_sync_blueprint` 与右侧栏抽屉联动）**：
+  - **开讲前置依赖核对前移**：`assets/skills/study/SKILL.md` 将未学概念与讲义/答疑自包含约束从开局配置长段末尾前移整合至第二步「连贯讲解」开头，明确开讲前先核对本课推演与算例的前置依赖（已知不熟或排在后课的概念先用直白语言铺垫或换用已熟对象，暂略旁支只点明作用、不超前堆砌未学专词）；
+  - **排障支线边界纠偏与去内部词**：排障支线明确区分「模型疏漏按原规程补齐」与「确属规程限制且用户要求调整时才在本会话调整对应教学约束」，并将 `SKILL.md` 与 `assets/workflows/archiving.md` 中的「洗稿」统一替换为「整理」；
+  - **跨单元临时配图隔离**：`assets/workflows/plotting.md` 与 `assets/workflows/archiving.md` 临时图与归档相对路径示例补入 `<课题或单元短名>_` 前缀（`<课题或单元短名>_第XX课_图名.<后缀>`），防止跨单元或多课题同名覆盖串图。
+
+### Fixed
+- **`assets/skills/study-feedback/SKILL.md` 代码围栏嵌套修复**：将四要素记录单内层切片围栏改为 `~~~~markdown`，避免按外层 ```` ```markdown ```` 输出时提前闭合代码块。
+- **同步升级 `assets/python/{plot_helper.py, check_notes.py}` 核心稳定性与安全加固**：
+  - `plot_helper.py`：修复 NaN 断线、纯标记绘图、坐标变换与 masked 散点防撞误判；3D `note_box` 改用 `text2D`；优化美元符处理保留 ASCII `\$` 并拦截跨行未闭合公式；`save_svg` 局部强制文字转曲并通过 `finally` 关图；`wrap_image_html` 对外部 SVG 改用 `data:image/svg+xml;base64` 阻断内联脚本并转义文件名；
+  - `check_notes.py`：状态机重写 `_strip_code` 修复长围栏/列表围栏/缩进代码伪引用及伪标题误报；阻止路径穿越、盘符/冒号/空字节与外指软链入库；校验真正 `<svg>` XML 根节点并兼容 UTF-8 BOM。
+
 ## [0.7.2] - 2026-12-03
 
 ### Changed
