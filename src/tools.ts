@@ -4,7 +4,13 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
-import type { BlueprintStore } from './blueprint-store.js'
+import {
+  extractCardTokenFromId,
+  isSafeWorkspaceRealpath,
+  parseRecapInfo,
+  resolveSafeRelativeDir,
+  type BlueprintStore,
+} from './blueprint-store.js'
 import {
   WORKFLOW_TOPICS,
   type CardStatus,
@@ -20,6 +26,8 @@ export interface ToolsServiceLike {
 export interface WorkingDirectoryServiceLike {
   ensure(agent: unknown, signal?: AbortSignal): Promise<string>
 }
+
+export const DSH_PLOT_TMP_DIR = path.join(os.tmpdir(), 'dsh-plugin-study-plots')
 
 function sessionOf(exec: unknown): string {
   const agent = (exec as { agent?: { id?: unknown } } | undefined)?.agent
@@ -46,14 +54,15 @@ function resolveSafeOutputSvgPath(cwd: string, svgPath: string | undefined, fall
   absPath: string
   displayPath: string
   assetName: string
+  inWorkspace: boolean
 } {
   if (!svgPath || !svgPath.trim()) {
-    const tmpDir = path.join(os.tmpdir(), 'dsh-plugin-study-plots')
-    const absPath = path.join(tmpDir, fallbackName)
+    const absPath = path.join(DSH_PLOT_TMP_DIR, fallbackName)
     return {
       absPath,
       displayPath: absPath.replace(/\\/g, '/'),
       assetName: fallbackName,
+      inWorkspace: false,
     }
   }
   const normalized = svgPath.trim()
@@ -70,6 +79,7 @@ function resolveSafeOutputSvgPath(cwd: string, svgPath: string | undefined, fall
     absPath: resolved,
     displayPath: './' + rel.replace(/\\/g, '/'),
     assetName: path.basename(resolved),
+    inWorkspace: true,
   }
 }
 
@@ -102,10 +112,109 @@ function runUvPython(projectDir: string, scriptPath: string, signal?: AbortSigna
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     PYTHONDONTWRITEBYTECODE: '1',
+    PYTHONUTF8: '1',
     STUDY_NO_UPDATE_CHECK: '1',
     UV_PROJECT_ENVIRONMENT: path.join(os.tmpdir(), 'dsh-plugin-study-uv-venv'),
   }
   return runProcess('uv', ['run', '--project', projectDir, scriptPath], env, signal)
+}
+
+async function runStdlibPython(
+  scriptPath: string,
+  scriptArgs: readonly string[],
+  signal?: AbortSignal,
+): Promise<{ code: number; stdout: string; stderr: string }> {
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    PYTHONDONTWRITEBYTECODE: '1',
+    PYTHONUTF8: '1',
+    STUDY_NO_UPDATE_CHECK: '1',
+  }
+  const candidates: Array<{ cmd: string; args: string[] }> =
+    process.platform === 'win32'
+      ? [
+          { cmd: 'python', args: [scriptPath, ...scriptArgs] },
+          { cmd: 'python3', args: [scriptPath, ...scriptArgs] },
+          { cmd: 'uv', args: ['run', '--no-project', 'python', scriptPath, ...scriptArgs] },
+        ]
+      : [
+          { cmd: 'python3', args: [scriptPath, ...scriptArgs] },
+          { cmd: 'python', args: [scriptPath, ...scriptArgs] },
+          { cmd: 'uv', args: ['run', '--no-project', 'python', scriptPath, ...scriptArgs] },
+        ]
+
+  let lastErr: unknown
+  for (const cand of candidates) {
+    try {
+      const res = await runProcess(cand.cmd, cand.args, env, signal)
+      // Windows App Execution Alias stub for python/python3 exits with 9009 when uninstalled
+      if (cand.cmd !== 'uv' && (res.code === 9009 || (res.code === 127 && !res.stdout.trim()))) {
+        continue
+      }
+      return res
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code
+      if (code === 'ENOENT') {
+        lastErr = err
+        continue
+      }
+      throw err
+    }
+  }
+  throw lastErr ?? new Error('未检测到 python 或 uv 环境，无法执行归档体检脚本 check_notes.py。')
+}
+
+async function runArchiveCheckNotes(opts: {
+  checkNotesScript: string
+  cwd: string
+  notesDir: string
+  expectCards: readonly string[]
+  signal?: AbortSignal | undefined
+}): Promise<string[]> {
+  const safe = resolveSafeRelativeDir(opts.cwd, opts.notesDir)
+  if (!safe) {
+    return [`notesDir "${opts.notesDir}" 不是合法的工作区相对子目录，未执行归档校验。`]
+  }
+  if (!(await isSafeWorkspaceRealpath(opts.cwd, safe.absDir))) {
+    return [`notesDir "${opts.notesDir}" 包含越界软链或目录联接，已拒绝执行归档校验。`]
+  }
+  try {
+    await fs.stat(safe.absDir)
+  } catch {
+    return [`目录 ${safe.relPosix} 尚未创建，无法核对蓝图与归档讲义。`]
+  }
+
+  const cliArgs: string[] = [
+    safe.absDir,
+    '--json',
+    '--temp-dir',
+    DSH_PLOT_TMP_DIR,
+    '--temp-dir',
+    os.tmpdir(),
+  ]
+  if (opts.expectCards.length > 0) {
+    cliArgs.push('--expect-cards', opts.expectCards.join(','))
+  }
+
+  try {
+    const res = await runStdlibPython(opts.checkNotesScript, cliArgs, opts.signal)
+    const trimmed = res.stdout.trim()
+    if (trimmed.startsWith('{')) {
+      const parsed = JSON.parse(trimmed) as {
+        errors?: unknown
+        warnings?: unknown
+      }
+      const errs = Array.isArray(parsed.errors) ? parsed.errors.map(String) : []
+      const warns = Array.isArray(parsed.warnings) ? parsed.warnings.map(String) : []
+      return [...errs, ...warns]
+    }
+    if (res.code !== 0) {
+      return [`归档体检未通过 (exit ${res.code})：${(res.stderr || res.stdout).trim()}`]
+    }
+    return []
+  } catch (err) {
+    return [`执行归档体检失败：${err instanceof Error ? err.message : String(err)}`]
+  }
 }
 
 export function createStudyTools(opts: {
@@ -115,11 +224,12 @@ export function createStudyTools(opts: {
   const assetsDir = resolveAssetsDir()
   const workflowsDir = path.join(assetsDir, 'workflows')
   const pyProjectDir = path.join(assetsDir, 'python')
+  const checkNotesScript = path.join(pyProjectDir, 'check_notes.py')
 
   const readWorkflowTool = defineTool({
     name: 'study_read_workflow',
     description:
-      '按需读取内置的 3 份伴学专项流程细则：long-corpus（长卷伴学总图）、plotting（科学绘图与原图展示）、archiving（结课独立讲义分步洗稿归档）。',
+      '按需读取内置的 3 份伴学专项流程细则：long-corpus（长卷伴学总图）、plotting（科学绘图与原图展示）、archiving（结课独立讲义分步整理归档）。',
     parameters: {
       workflow: {
         type: 'string',
@@ -154,7 +264,7 @@ export function createStudyTools(opts: {
   const renderPlotTool = defineTool({
     name: 'study_render_plot',
     description:
-      '在受控沙箱中调用内置 plot_helper.py（经 uv）绘制科学曲线、热力图、几何矢量或含数学公式框图，自动文字转曲并防撞体检后导出紧凑 .svg 矢量图，返回 Markdown 引用路径（无公式纯文字流程图请直接输出 Mermaid 代码块）。',
+      '在独立临时目录中调用内置 plot_helper.py（经 uv）绘制科学曲线、热力图、几何矢量或含数学公式框图，自动文字转曲并防撞体检后导出紧凑 .svg 矢量图，返回 Markdown 引用路径（无公式纯文字流程图请直接输出 Mermaid 代码块）。',
     timeoutMs: 60_000,
     parameters: {
       plotCode: {
@@ -166,7 +276,7 @@ export function createStudyTools(opts: {
       svgPath: {
         type: 'string',
         description:
-          '工作区相对保存路径（仅收尾确认归档时使用，如 ./学习伴学/傅里叶光学/assets/第01课_相量.svg）。伴读展示与纯会话伴读省略以存入临时目录。',
+          '工作区相对保存路径（仅收尾确认归档时使用，如 ./学习伴学/傅里叶光学/assets/傅里叶_第01课_相量.svg）。伴读展示与纯会话伴读省略以存入临时目录。',
       },
       caption: {
         type: 'string',
@@ -214,6 +324,9 @@ export function createStudyTools(opts: {
 
       const fallbackName = `study_plot_${Date.now()}.svg`
       const target = resolveSafeOutputSvgPath(cwd, args.svgPath, fallbackName)
+      if (target.inWorkspace && !(await isSafeWorkspaceRealpath(cwd, target.absPath))) {
+        throw new Error('svgPath target traverses a symlink or junction outside the current workspace')
+      }
       const caption = args.caption?.trim() || '伴学矢量配图'
 
       let finalSvg = ''
@@ -271,6 +384,9 @@ export function createStudyTools(opts: {
       }
 
       await fs.mkdir(path.dirname(target.absPath), { recursive: true })
+      if (target.inWorkspace && !(await isSafeWorkspaceRealpath(cwd, target.absPath))) {
+        throw new Error('svgPath target traverses a symlink or junction outside the current workspace')
+      }
       assertNoPrivateGlyphs(finalSvg)
       await fs.writeFile(target.absPath, finalSvg.endsWith('\n') ? finalSvg : `${finalSvg}\n`, 'utf-8')
       opts.store.recordSessionSvg(sessionId, target.assetName, finalSvg)
@@ -290,7 +406,7 @@ export function createStudyTools(opts: {
   const syncBlueprintTool = defineTool({
     name: 'study_sync_blueprint',
     description:
-      '将当前伴学的脉络蓝图、学情快照与各课关键结论同步至右侧栏「伴学脉络」抽屉（排定计划、单课学完及结课归档后调用）。',
+      '将当前伴学的脉络蓝图、学情快照与各课关键结论同步至右侧栏「伴学脉络」抽屉；结课导出独立讲义时传 verifyArchive: true 触发内置 check_notes.py 自动入库临时配图与单一真源体检。',
     parameters: {
       topicTitle: {
         type: 'string',
@@ -320,7 +436,16 @@ export function createStudyTools(opts: {
       },
       currentCardId: {
         type: 'string',
-        description: '当前正在推演的课次编号（如 "第 01 课"，兼容 "卡 01"；全部结课时传空字符串）。',
+        description: '当前正在推演的课次编号（如 "第 01 课"；计划待确认或全部结课时传空字符串）。',
+      },
+      verifyArchive: {
+        type: 'boolean',
+        description: '仅在导出独立讲义后设为 true，触发 check_notes.py 自动从临时区拷图入 assets/ 并执行落盘验收（日常学习同步省略）。',
+      },
+      expectCards: {
+        type: 'array',
+        items: { type: 'string' },
+        description: '导出独立讲义时承诺落盘的课次列表（如 ["第 01 课", "第 03 课"]；部分导出核心课次时必填）。',
       },
       cards: {
         type: 'array',
@@ -338,6 +463,10 @@ export function createStudyTools(opts: {
               type: 'string',
               enum: ['pending', 'active', 'done'],
               description: '课次当前状态（已完成或已归档均传 done）',
+            },
+            statusText: {
+              type: 'string',
+              description: '可选自定义状态短语（如 "断点拆解中"）',
             },
             probeStatus: {
               type: 'string',
@@ -370,16 +499,16 @@ export function createStudyTools(opts: {
           warnings: {
             type: 'array',
             items: { type: 'string' },
-            description: '传入 notesDir 时顺带执行的磁盘断链与格式自检告警。',
+            description: '导出归档验收时返回的配图断链、漏导出或缩进公式告警。',
           },
         },
       },
       render: (_args, value) => {
-        const base = `已同步伴学脉络至右侧栏（共 ${value.syncedCards} 张卡，当前焦点：${value.activeCard}）`
+        const base = `已同步伴学脉络至右侧栏（共 ${value.syncedCards} 课，当前焦点：${value.activeCard}）`
         const warnList = Array.isArray(value.warnings) ? value.warnings : []
         const text =
           warnList.length > 0
-            ? `${base}\n磁盘自检告警（请顺手核对修补）：\n- ${warnList.join('\n- ')}`
+            ? `${base}\n归档验收提醒（请顺手核对修补）：\n- ${warnList.join('\n- ')}`
             : base
         return [{ type: 'text', text }]
       },
@@ -401,6 +530,7 @@ export function createStudyTools(opts: {
         summary: string
         isCore?: boolean
         status?: CardStatus
+        statusText?: string
         probeStatus?: ProbeStatus
         probeReason?: string
         takeaway?: string
@@ -418,17 +548,73 @@ export function createStudyTools(opts: {
         currentCardId: typeof args.currentCardId === 'string' && args.currentCardId ? args.currentCardId : null,
         cards: rawCards,
       })
-      const warnings =
-        notesDir && resolvedCwd
-          ? await opts.store.validateSyncedNotes({
-              cwd: resolvedCwd,
-              notesDir,
-              cards: view.cards,
-            })
-          : []
+
+      const explicitExpect = Array.isArray(args.expectCards)
+        ? args.expectCards.map((s) => String(s).trim()).filter(Boolean)
+        : []
+      const hasArchivedCardArg = rawCards.some((c) => Boolean(c.archivedName && c.archivedName.trim()))
+
+      let warnings: string[] = []
+      if (args.verifyArchive !== false && notesDir && resolvedCwd) {
+        let skippedTokens = new Set<string>()
+        let hasDiskArchiveEvidence = false
+        const safeNotes = resolveSafeRelativeDir(resolvedCwd, notesDir)
+        if (safeNotes) {
+          const bpRaw = await fs
+            .readFile(path.join(safeNotes.absDir, '00_伴学脉络蓝图.md'), 'utf-8')
+            .catch(() => '')
+          if (bpRaw) {
+            skippedTokens = parseRecapInfo(bpRaw).skipped
+            if (skippedTokens.size > 0) hasDiskArchiveEvidence = true
+          }
+          if (!hasDiskArchiveEvidence) {
+            const entries = await fs.readdir(safeNotes.absDir).catch(() => [] as string[])
+            hasDiskArchiveEvidence = entries.some(
+              (f) => f.toLowerCase().endsWith('.md') && f !== '00_伴学脉络蓝图.md',
+            )
+          }
+        }
+
+        const shouldVerifyArchive =
+          Boolean(args.verifyArchive) ||
+          explicitExpect.length > 0 ||
+          hasArchivedCardArg ||
+          (!view.currentCardId && hasDiskArchiveEvidence)
+
+        if (shouldVerifyArchive) {
+          let derivedExpect: string[] = explicitExpect
+          if (derivedExpect.length === 0) {
+            if (view.currentCardId && !args.verifyArchive) {
+              // 课中同步仅对已显式提供归档文件的课次体检，不对尚未导出的课次误报缺卡
+              derivedExpect = rawCards
+                .filter((c) => Boolean(c.archivedName && c.archivedName.trim()))
+                .map((c) => c.id)
+            } else {
+              derivedExpect = view.cards
+                .filter((c) => {
+                  if (c.status !== 'done') return false
+                  const tok = extractCardTokenFromId(c.id)
+                  return !(tok && skippedTokens.has(tok))
+                })
+                .map((c) => c.id)
+            }
+          }
+          warnings = await runArchiveCheckNotes({
+            checkNotesScript,
+            cwd: resolvedCwd,
+            notesDir,
+            expectCards: derivedExpect,
+            signal: exec.signal,
+          })
+        }
+      }
+
+      const allDone = view.cards.length > 0 && view.cards.every((c) => c.status === 'done')
+      const activeLabel = view.currentCardId ?? (allDone ? '已结课' : '待开讲')
+
       return {
         syncedCards: view.cards.length,
-        activeCard: view.currentCardId ?? '已结课',
+        activeCard: activeLabel,
         ...(warnings.length > 0 ? { warnings } : {}),
       }
     },

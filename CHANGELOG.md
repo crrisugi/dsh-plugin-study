@@ -2,6 +2,25 @@
 
 All notable changes to `dsh-plugin-study` will be documented in this file.
 
+## [0.7.4] - 2026-12-05
+
+### Added
+- **右侧栏联动 DSH 宿主原生文档预览器与单测扩充**：
+  - 在现代 DeepSeek Harness 宿主中点击已归档讲义卡片，优先通过 `sidebarRight.openResource('dsh-resource://file/session/...')` 拉起宿主原生右侧栏 Markdown 文档预览器完整渲染 LaTeX 公式、代码高亮与 Mermaid 图表；旧版宿主无对应资源提供方时自动平滑回退抽屉内 `CardPreview`；
+  - `assets/python/` 新增捆绑同源 `submit_feedback.py`（配 `--repo crrisugi/dsh-plugin-study --source dsh-plugin-study`），与 `assets/skills/study-feedback/SKILL.md` 闭环联动。
+
+### Changed
+- **全量同步 `study` 伴学规程至 `v0.7.4` 与归档单一真源收口**：
+  - `assets/skills/study/SKILL.md` 合入四项证据与安全护栏（区分讲过与答对、跳测不计已验实、先自查缺步再诊错因、单纯“不会/不确定”不入 `friction_pool.md`、排障禁放宽核查/鉴权/隔离）及点名旧课轻量温习入口，清理违背 `ADR-02` 的“单点小问题豁免”残留；
+  - 裁撤 TypeScript 侧重复且规则滞后的 `validateSyncedNotes`，`study_sync_blueprint` 统一调用内置 `assets/python/check_notes.py --json`（新增 `verifyArchive` 与 `expectCards` 参数，自动从 `DSH_PLOT_TMP_DIR` 拷图入 `assets/`，消除不导出独立讲义结课时的缺卡误报）。
+
+### Fixed
+- **安全边界、蓝图解析保真、前端防竞态与多版本市场索引修复**：
+  - **路径与预览安全**：补齐 `fs.realpath` 工作区软链/目录联接越界拦截（覆盖蓝图扫描、讲义/配图读取与 `study_render_plot` 落盘）；前端 SVG 预览全面改为隔离 `<img src="data:image/svg+xml;base64,..." />` 渲染，清零 `dangerouslySetInnerHTML` 宿主 DOM 注入面；
+  - **蓝图状态与跨课题隔离**：修复同一 `sessionId` 切换新课题时残留旧课题 `notesDir / material / svgMap / takeaway` 的串味问题；工作区扫描键统一为 `ws:学习伴学/<课题>` / `ws:学习笔记/<课题>` 根除同名覆盖；补齐 `00_伴学脉络蓝图.md` 多行缩进学情快照与结论解析、保留 `断点拆解中` 等自定义状态词，并修复 `1.1` 排课待确认阶段将首课误标为 `推演中` 的问题；
+  - **前端渲染与会话切换防竞态**：为抽屉轮询、讲义读取与配图预览增加请求序号守卫与切会话状态清空；增强回退 `CardPreview` 支持 `~~~` 波浪号围栏、有序列表与 GFM 表格，并将未转曲 Mermaid 代码块诚实标注为 `Mermaid 源码`；
+  - **Format 1 市场源历史版本保留**：升级 `scripts/generate-market-entry.mjs` 基于 Git `v*` 标签重建完整历史版本 `versions[]` 列表（移除无效 `dist-tags` 字段），并在 CI / Release 工作流补齐 `fetch-depth: 0`。
+
 ## [0.7.3] - 2026-12-04
 
 ### Changed

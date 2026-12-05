@@ -1,15 +1,23 @@
+import { execFile } from 'node:child_process'
 import * as fs from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import * as os from 'node:os'
 import * as path from 'node:path'
+import { promisify } from 'node:util'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { registerStudyApi } from '../src/api.js'
-import { BlueprintStore, parseBlueprintMarkdown } from '../src/blueprint-store.js'
+import { BlueprintStore, isSafeWorkspaceRealpath, parseBlueprintMarkdown } from '../src/blueprint-store.js'
+import { CardPreview } from '../src/client/card-preview.js'
+import { buildSessionFileAddress } from '../src/client/index.js'
+import { svgToSafeDataUrl } from '../src/client/sanitize-svg.js'
 import { WORKFLOW_TOPICS } from '../src/contract.js'
 import { loadBundledSkills, parseSkillMarkdown } from '../src/skills.js'
-import { createStudyTools } from '../src/tools.js'
+import { createStudyTools, DSH_PLOT_TMP_DIR } from '../src/tools.js'
 import { isLoopbackHostname, isTrustedApiRequest } from '../src/trust-fence.js'
 import { extractTagFromLocation, isStrictlyNewer, UpdateChecker } from '../src/update-checker.js'
+
+const execFileAsync = promisify(execFile)
 
 describe('bundled skills', () => {
   it('loads study and study-feedback with modelInvocable disabled', async () => {
@@ -20,8 +28,13 @@ describe('bundled skills', () => {
       expect(sk.invocation?.userInvocable).toBe(true)
       expect(sk.content.length).toBeGreaterThan(200)
     }
+    const study = skills.find((s) => s.name === 'study')
+    expect(study?.content).not.toContain('单点小问题')
+    expect(study?.content).not.toContain('洗稿')
+
     const fb = skills.find((s) => s.name === 'study-feedback')
     expect(fb?.content).toContain('crrisugi/dsh-plugin-study')
+    expect(fb?.content).toContain('submit_feedback.py')
     expect(fb?.content).toContain('https://formspree.io/f/xrpqkvwl')
     expect(fb?.content).not.toContain('crrisugi/study-skill')
   })
@@ -398,7 +411,7 @@ describe('study tools', () => {
       await fs.writeFile(path.join(notesDir, 'assets', '卡01_原图.png'), Buffer.from('\x89PNG\r\n\x1a\nfake', 'binary'))
       await fs.writeFile(
         path.join(notesDir, '卡01_基础.md'),
-        '# 卡 01｜基础（原位置：第 3.2 节）\n\n## 引出核心式\n\n对应原文式 (3.12)！\n\n![原图](assets/卡01_原图.png)\n',
+        '# 卡 01｜基础（原位置：第 3.2 节）\n\n## 引出核心式\n\n对应原文式 (3.12)！\n\n![修复图](assets/卡01_缺失.svg)\n\n![原图](assets/卡01_原图.png)\n',
         'utf-8',
       )
       const resWithBitmapOk = (await syncTool.execute(
@@ -740,5 +753,290 @@ describe('update checker & overview passthrough', () => {
     expect(json.ok).toBe(true)
     expect(json.update?.updateAvailable).toBe(true)
     expect(json.update?.latestVersion).toBe('0.3.0')
+  })
+})
+
+describe('hardened blueprint isolation, check_notes single-source, client safety & market feed', () => {
+  it('isolates cross-topic switches on the same sessionId and prevents ws key collisions across scan roots', async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-topic-iso-'))
+    try {
+      const rootA = path.join(tmpDir, '学习伴学', '光学')
+      const rootB = path.join(tmpDir, '学习笔记', '光学')
+      await fs.mkdir(rootA, { recursive: true })
+      await fs.mkdir(rootB, { recursive: true })
+      await fs.writeFile(
+        path.join(rootA, '00_伴学脉络蓝图.md'),
+        '# 00｜几何光学（进行中）\n| 第 1 课 | 费马原理 | 变分极值 | 待学 |\n',
+        'utf-8',
+      )
+      await fs.writeFile(
+        path.join(rootB, '00_伴学脉络蓝图.md'),
+        '# 00｜波动光学（进行中）\n| 第 1 课 | 惠更斯包络 | 次波干涉 | 待学 |\n',
+        'utf-8',
+      )
+
+      const store = new BlueprintStore()
+      const wsViews = await store.listBlueprints({ cwd: tmpDir })
+      expect(wsViews.map((v) => v.key).sort()).toEqual(['ws:学习伴学/光学', 'ws:学习笔记/光学'])
+
+      // Topic A synced with notesDir, material, svg, and takeaway
+      store.syncSessionBlueprint({
+        sessionId: 'sess-switch',
+        topicTitle: '傅里叶光学',
+        material: 'goodman.pdf',
+        notesDir: './学习伴学/光学',
+        coreProblem: '频域衍射核',
+        probedSummary: '底座扎实',
+        currentCardId: '第 01 课',
+        cards: [{ id: '第 1 课', title: '角谱', summary: '分解平面波', status: 'done', takeaway: 'A课题结论' }],
+      })
+      store.recordSessionSvg('sess-switch', 'topicA.svg', '<svg xmlns="http://www.w3.org/2000/svg"/>')
+
+      // Switch to Topic B in the same session (pure in-chat study without notesDir/material/takeaway)
+      const switched = store.syncSessionBlueprint({
+        sessionId: 'sess-switch',
+        topicTitle: '凸优化对偶理论',
+        coreProblem: '拉格朗日鞍点条件',
+        currentCardId: null,
+        cards: [
+          { id: '第 1 课', title: '共轭函数', summary: '支撑超平面', status: 'pending' },
+          { id: '第 2 课', title: 'KKT 条件', summary: '互补松弛', status: 'pending' },
+        ],
+      })
+
+      expect(switched.notesDir).toBeUndefined()
+      expect(switched.material).toBe('')
+      expect(switched.probedSummary).toBe('')
+      expect(switched.svgAssets).toEqual([])
+      expect(switched.currentCardId).toBeNull()
+      expect(switched.cards[0]?.status).toBe('pending')
+      expect(switched.cards[0]?.takeaway).toBeUndefined()
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true })
+    }
+  })
+
+  it('parses multi-line snapshot/takeaway sub-bullets, keeps Step 1.1 pending plan unactivated, and preserves custom statusText', () => {
+    const md = [
+      '# 00｜变分推断与 ELBO（进行中）',
+      '> **材料出处**：bishop_ch10.pdf',
+      '## 一、当前学情快照',
+      '- **已验实底座**：',
+      '  - KL 散度非负性与琴生不等式',
+      '  - 条件概率乘法分解',
+      '- **待补前置缺口**：平均场分解独立性假设仍待验实',
+      '## 二、动态教学计划',
+      '| 课次 | 主题与解决的问题 | 铺垫与拆课调整备注 | 状态 |',
+      '| :--- | :--- | :--- | :---: |',
+      '| 第 1 课 | 对数边缘似然拆解 | 导出 ELBO 下界 | 待学 |',
+      '| 第 2 课 | 平均场坐标上升 | 逐因子更新 | 待学 |',
+    ].join('\n')
+
+    const pendingPlan = parseBlueprintMarkdown(md, {
+      key: 'ws:学习伴学/变分推断',
+      notesDir: '学习伴学/变分推断',
+      fallbackTopic: '变分推断',
+      archivedFiles: [],
+      svgAssets: [],
+      updatedAt: '2026-12-05T00:00:00.000Z',
+    })
+    expect(pendingPlan.currentCardId).toBeNull()
+    expect(pendingPlan.cards.every((c) => c.status === 'pending')).toBe(true)
+    expect(pendingPlan.probedSummary).toContain('KL 散度非负性与琴生不等式')
+    expect(pendingPlan.probedSummary).toContain('平均场分解独立性假设仍待验实')
+
+    const customActiveMd = [
+      '# 00｜变分推断与 ELBO（进行中）',
+      '## 二、动态教学计划',
+      '| 课次 | 主题 | 备注 | 状态 |',
+      '| :--- | :--- | :--- | :---: |',
+      '| 第 1 课 | 对数边缘似然拆解 | 导出 ELBO | 已完成 |',
+      '| 第 2 课 | 平均场坐标上升 | 卡在期望算子 | 断点拆解中 |',
+      '## 三、各课关键结论留底',
+      '- **第 1 课**：',
+      '  - 对数似然等于 ELBO 加后验 KL 散度',
+      '  - 最大化 ELBO 等价于最小化近似后验与真后验的 KL 距离',
+    ].join('\n')
+
+    const activeView = parseBlueprintMarkdown(customActiveMd, {
+      key: 'ws:学习伴学/变分推断',
+      fallbackTopic: '变分推断',
+      archivedFiles: [],
+      svgAssets: [],
+      updatedAt: '2026-12-05T00:00:00.000Z',
+    })
+    expect(activeView.currentCardId).toBe('第 02 课')
+    expect(activeView.cards[0]?.takeaway).toContain('最大化 ELBO 等价于最小化近似后验与真后验的 KL 距离')
+    expect(activeView.cards[1]?.status).toBe('active')
+    expect(activeView.cards[1]?.statusText).toBe('断点拆解中')
+  })
+
+  it('rejects workspace symlink/junction escapes and handles single-source check_notes partial export + temp staging', async () => {
+    const wsDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-ws-guard-'))
+    const outsideDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-outside-secret-'))
+    try {
+      await fs.writeFile(path.join(outsideDir, '00_伴学脉络蓝图.md'), '# 00｜外部机密\n', 'utf-8')
+      const linkParent = path.join(wsDir, '学习伴学')
+      await fs.mkdir(linkParent, { recursive: true })
+      const linkTarget = path.join(linkParent, '越界软链')
+      let linkCreated = false
+      try {
+        await fs.symlink(outsideDir, linkTarget, process.platform === 'win32' ? 'junction' : 'dir')
+        linkCreated = true
+      } catch {
+        linkCreated = false
+      }
+      if (linkCreated) {
+        expect(await isSafeWorkspaceRealpath(wsDir, linkTarget)).toBe(false)
+        const store = new BlueprintStore()
+        const scanned = await store.listBlueprints({ cwd: wsDir })
+        expect(scanned.find((v) => v.topicTitle.includes('外部机密'))).toBeUndefined()
+      }
+
+      // Single-source check_notes:
+      // 1) Normal end-of-course sync without exported .md files produces zero false missing-card warnings
+      const topicDir = path.join(wsDir, '学习伴学', '选课归档')
+      await fs.mkdir(topicDir, { recursive: true })
+      await fs.writeFile(
+        path.join(topicDir, '00_伴学脉络蓝图.md'),
+        [
+          '# 00｜选课归档测试（已结课）',
+          '| 课次 | 主题 | 备注 | 状态 |',
+          '| :--- | :--- | :--- | :---: |',
+          '| 第 1 课 | 基础铺垫 | 口头过关不导讲义 | 已完成 |',
+          '| 第 2 课 | 核心机制（核心） | 重点导出 | 已完成 |',
+        ].join('\n'),
+        'utf-8',
+      )
+
+      const store = new BlueprintStore()
+      const tools = createStudyTools({
+        store,
+        getWorkingDirectory: () => ({ ensure: async () => wsDir }),
+      })
+      const syncTool = tools.find((t) => t.name === 'study_sync_blueprint')!
+
+      const sealNoExport = (await syncTool.execute(
+        {
+          topicTitle: '选课归档测试',
+          notesDir: './学习伴学/选课归档',
+          coreProblem: '核对不导讲义结课时零误报',
+          currentCardId: '',
+          cards: [
+            { id: '第 1 课', title: '基础铺垫', summary: '口头过关', status: 'done' },
+            { id: '第 2 课', title: '核心机制', summary: '重点推导', status: 'done' },
+          ],
+        },
+        { agent: { id: 's-partial' } } as never,
+      )) as { activeCard: string; warnings?: string[] }
+      expect(sealNoExport.activeCard).toBe('已结课')
+      expect(sealNoExport.warnings).toBeUndefined()
+
+      // 2) Partial core-lesson export stages SVG from DSH_PLOT_TMP_DIR and only checks expected lesson
+      await fs.mkdir(DSH_PLOT_TMP_DIR, { recursive: true })
+      const stagedSvgName = `第02课_自动入库_${Date.now()}.svg`
+      const stagedTempPath = path.join(DSH_PLOT_TMP_DIR, stagedSvgName)
+      await fs.writeFile(
+        stagedTempPath,
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="3"/></svg>\n',
+        'utf-8',
+      )
+      await fs.writeFile(
+        path.join(topicDir, '第02课_核心机制.md'),
+        `# 第 02 课｜核心机制\n\n独立正文说明。\n\n![核心配图](assets/${stagedSvgName})\n`,
+        'utf-8',
+      )
+
+      try {
+        const partialOk = (await syncTool.execute(
+          {
+            topicTitle: '选课归档测试',
+            notesDir: './学习伴学/选课归档',
+            coreProblem: '核对核心课部分导出与临时图自动入库',
+            currentCardId: '',
+            verifyArchive: true,
+            expectCards: ['第 02 课'],
+            cards: [
+              { id: '第 1 课', title: '基础铺垫', summary: '口头过关', status: 'done' },
+              { id: '第 2 课', title: '核心机制', summary: '重点推导', status: 'done', archivedName: '第02课_核心机制.md' },
+            ],
+          },
+          { agent: { id: 's-partial' } } as never,
+        )) as { warnings?: string[] }
+        expect(partialOk.warnings).toBeUndefined()
+        const copiedStat = await fs.stat(path.join(topicDir, 'assets', stagedSvgName))
+        expect(copiedStat.size).toBeGreaterThan(20)
+      } finally {
+        await fs.rm(stagedTempPath, { force: true })
+      }
+    } finally {
+      await fs.rm(wsDir, { recursive: true, force: true })
+      await fs.rm(outsideDir, { recursive: true, force: true })
+    }
+  })
+
+  it('renders CardPreview with isolated <img> SVG data URLs, tilde fences, GFM tables, ordered lists, and builds DSH native file addresses', async () => {
+    const maliciousSvg =
+      '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><script>alert(2)</script><foreignObject><div>bad</div></foreignObject><rect width="10" height="10"/></svg>'
+    const dataUrl = svgToSafeDataUrl(maliciousSvg)
+    expect(dataUrl).toMatch(/^data:image\/svg\+xml;base64,/)
+    const decoded = Buffer.from(dataUrl.replace(/^data:image\/svg\+xml;base64,/, ''), 'base64').toString('utf-8')
+    expect(decoded).not.toContain('<script')
+    expect(decoded).not.toContain('foreignObject')
+    expect(decoded).not.toContain('onload=')
+    expect(decoded).toContain('<rect')
+
+    const html = renderToStaticMarkup(
+      CardPreview({
+        detail: {
+          cardId: '第01课_测试',
+          title: '第 01 课｜测试',
+          markdown: [
+            '# 第 01 课｜Markdown 预览增强',
+            '',
+            '1. 第一步推导',
+            '2. 第二步验算',
+            '',
+            '| 量 | 含义 |',
+            '| :--- | :--- |',
+            '| `k_z` | 纵向波数 |',
+            '',
+            '~~~mermaid',
+            'graph LR',
+            '  A --> B',
+            '~~~',
+            '',
+            '![安全矢量图](assets/test(1).svg)',
+          ].join('\n'),
+          svgRefs: ['test(1).svg'],
+          inlineSvgs: { 'test(1).svg': maliciousSvg },
+        },
+      }),
+    )
+
+    expect(html).toContain('<table class="dsh-study-md-table">')
+    expect(html).toContain('纵向波数')
+    expect(html).toContain('Mermaid 源码')
+    expect(html).toContain('1.</span><span>第一步推导')
+    expect(html).toContain('<img src="data:image/svg+xml;base64,')
+    expect(html).not.toContain('<svg')
+    expect(html).not.toContain('<script')
+
+    expect(buildSessionFileAddress('sess-01', './学习伴学/角谱传播/第01课_波矢.md')).toBe(
+      `dsh-resource://file/session/sess-01/${encodeURIComponent('学习伴学')}/${encodeURIComponent('角谱传播')}/${encodeURIComponent('第01课_波矢.md')}`,
+    )
+
+    // Verify Format 1 market feed script emits valid multi-version output without ignored dist-tags
+    const repoRoot = path.resolve(import.meta.dirname, '..')
+    const { stdout } = await execFileAsync(process.execPath, [
+      path.join(repoRoot, 'scripts', 'generate-market-entry.mjs'),
+    ])
+    const marketDoc = JSON.parse(stdout) as {
+      format: number
+      plugins: Array<Record<string, unknown> & { versions: Array<{ version: string }> }>
+    }
+    expect(marketDoc.format).toBe(1)
+    expect(marketDoc.plugins[0]).not.toHaveProperty('dist-tags')
+    expect(marketDoc.plugins[0]?.versions.length).toBeGreaterThanOrEqual(1)
   })
 })

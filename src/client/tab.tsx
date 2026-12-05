@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { BlueprintCardItem, BlueprintView, CardDetailView, UpdateInfo } from '../contract.js'
 import { fetchArchivedCard, fetchStudyOverview, fetchSvgPreview } from './api.js'
 import { CardPreview } from './card-preview.js'
-import { sanitizeSvgForPreview } from './sanitize-svg.js'
+import { svgToSafeDataUrl } from './sanitize-svg.js'
 import { useCurrentSessionId } from './use-session.js'
 
 const UPDATE_SNOOZE_KEY = 'dsh-plugin-study:update-snooze-until'
@@ -31,17 +31,26 @@ function writeSnoozeUntil(ts: number): void {
 export interface StudyBlueprintTabProps {
   readonly uiSession: unknown
   readonly onOpenChat?: (() => void) | undefined
+  readonly onOpenWorkspaceFile?: ((sessionId: string, relPosixPath: string) => boolean) | undefined
 }
 
 function statusLabel(card: BlueprintCardItem): { text: string; cls: string } {
   if (card.status === 'done') {
     return {
-      text: card.archivedName ? '已归档' : '已学完',
+      text: card.statusText || (card.archivedName ? '已归档' : '已学完'),
       cls: 'dsh-study-status-done',
     }
   }
-  if (card.status === 'active') return { text: '推演中', cls: 'dsh-study-status-active' }
-  return { text: '待学', cls: 'dsh-study-status-pending' }
+  if (card.status === 'active') {
+    return {
+      text: card.statusText || '推演中',
+      cls: 'dsh-study-status-active',
+    }
+  }
+  return {
+    text: card.statusText || '待学',
+    cls: 'dsh-study-status-pending',
+  }
 }
 
 function probeLabel(probeStatus: BlueprintCardItem['probeStatus']): string | null {
@@ -62,10 +71,22 @@ export function StudyBlueprintTab(props: StudyBlueprintTabProps): ReactNode {
   const [loading, setLoading] = useState<boolean>(false)
   const [error, setError] = useState<string | null>(null)
   const [cardDetail, setCardDetail] = useState<CardDetailView | null>(null)
-  const [previewSvg, setPreviewSvg] = useState<{ name: string; html: string } | null>(null)
+  const [previewSvg, setPreviewSvg] = useState<{ name: string; dataUrl: string } | null>(null)
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null)
   const [snoozedUntil, setSnoozedUntil] = useState<number>(() => readSnoozeUntil())
+
+  const refreshSeqRef = useRef(0)
+  const cardReqSeqRef = useRef(0)
+  const svgReqSeqRef = useRef(0)
+
+  useEffect(() => {
+    cardReqSeqRef.current += 1
+    svgReqSeqRef.current += 1
+    setCardDetail(null)
+    setPreviewSvg(null)
+    setError(null)
+  }, [sessionId])
 
   const handleCopyPrompt = async (key: string, text: string) => {
     try {
@@ -91,10 +112,12 @@ export function StudyBlueprintTab(props: StudyBlueprintTabProps): ReactNode {
   }
 
   const refresh = useCallback(async () => {
+    const seq = ++refreshSeqRef.current
     setLoading(true)
     setError(null)
     try {
       const res = await fetchStudyOverview(sessionId)
+      if (seq !== refreshSeqRef.current) return
       setBlueprints(res.blueprints)
       setUpdateInfo(res.update ?? null)
       setSelectedKey((prev) => {
@@ -102,9 +125,12 @@ export function StudyBlueprintTab(props: StudyBlueprintTabProps): ReactNode {
         return res.blueprints[0]?.key ?? ''
       })
     } catch (err) {
+      if (seq !== refreshSeqRef.current) return
       setError(err instanceof Error ? err.message : String(err))
     } finally {
-      setLoading(false)
+      if (seq === refreshSeqRef.current) {
+        setLoading(false)
+      }
     }
   }, [sessionId])
 
@@ -123,18 +149,29 @@ export function StudyBlueprintTab(props: StudyBlueprintTabProps): ReactNode {
 
   const handleOpenCard = async (archivedName: string) => {
     if (!activeBlueprint) return
+    if (
+      props.onOpenWorkspaceFile &&
+      sessionId &&
+      activeBlueprint.notesDir &&
+      props.onOpenWorkspaceFile(sessionId, `${activeBlueprint.notesDir}/${archivedName}`)
+    ) {
+      return
+    }
     if (cardDetail?.cardId === archivedName.replace(/\.md$/i, '')) {
       setCardDetail(null)
       return
     }
+    const seq = ++cardReqSeqRef.current
     try {
       const res = await fetchArchivedCard({
         key: activeBlueprint.key,
         name: archivedName,
         sessionId,
       })
+      if (seq !== cardReqSeqRef.current) return
       setCardDetail(res.detail)
     } catch (err) {
+      if (seq !== cardReqSeqRef.current) return
       setError(err instanceof Error ? err.message : String(err))
     }
   }
@@ -145,17 +182,20 @@ export function StudyBlueprintTab(props: StudyBlueprintTabProps): ReactNode {
       setPreviewSvg(null)
       return
     }
+    const seq = ++svgReqSeqRef.current
     try {
       const res = await fetchSvgPreview({
         key: activeBlueprint.key,
         name: assetName,
         sessionId,
       })
-      const safeHtml = sanitizeSvgForPreview(res.svg)
-      if (safeHtml) {
-        setPreviewSvg({ name: assetName, html: safeHtml })
+      if (seq !== svgReqSeqRef.current) return
+      const dataUrl = svgToSafeDataUrl(res.svg)
+      if (dataUrl) {
+        setPreviewSvg({ name: assetName, dataUrl })
       }
     } catch (err) {
+      if (seq !== svgReqSeqRef.current) return
       setError(err instanceof Error ? err.message : String(err))
     }
   }
@@ -175,6 +215,8 @@ export function StudyBlueprintTab(props: StudyBlueprintTabProps): ReactNode {
             className="dsh-study-select"
             value={activeBlueprint?.key ?? ''}
             onChange={(e) => {
+              cardReqSeqRef.current += 1
+              svgReqSeqRef.current += 1
               setSelectedKey(e.target.value)
               setCardDetail(null)
               setPreviewSvg(null)
@@ -426,10 +468,13 @@ export function StudyBlueprintTab(props: StudyBlueprintTabProps): ReactNode {
                 ))}
               </div>
               {previewSvg ? (
-                <div
-                  className="dsh-study-svg-box"
-                  dangerouslySetInnerHTML={{ __html: previewSvg.html }}
-                />
+                <div className="dsh-study-svg-box">
+                  <img
+                    src={previewSvg.dataUrl}
+                    alt={previewSvg.name}
+                    style={{ width: '100%', height: 'auto', maxHeight: 260, display: 'block', margin: '0 auto' }}
+                  />
+                </div>
               ) : null}
             </div>
           ) : null}

@@ -169,6 +169,26 @@ const CSS_TEXT = `
 .dsh-study-md-quote .dsh-study-md-p { margin: 3px 0; }
 .dsh-study-md-li { display: flex; gap: 6px; margin: 4px 0; }
 .dsh-study-md-bullet { color: var(--dsw-alias-label-tertiary, inherit); flex-shrink: 0; }
+.dsh-study-md-table-wrap {
+  margin: 8px 0;
+  overflow-x: auto;
+}
+.dsh-study-md-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.dsh-study-md-table th,
+.dsh-study-md-table td {
+  border: 1px solid var(--dsw-alias-border-l3, rgba(148, 163, 184, 0.32));
+  padding: 4px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+.dsh-study-md-table th {
+  font-weight: 600;
+  background: var(--dsw-alias-bg-layer-1, rgba(148, 163, 184, 0.1));
+}
 .dsh-study-md-muted { font-size: 11.5px; color: var(--dsw-alias-label-tertiary, inherit); margin: 4px 0; }
 .dsh-study-inline-code {
   font-family: var(--dsh-font-family-code, ui-monospace, monospace);

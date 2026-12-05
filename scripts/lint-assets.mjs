@@ -10,6 +10,7 @@ const STUDY_MD = path.join(ASSETS_DIR, 'skills', 'study', 'SKILL.md')
 const FEEDBACK_MD = path.join(ASSETS_DIR, 'skills', 'study-feedback', 'SKILL.md')
 const PLOT_HELPER = path.join(ASSETS_DIR, 'python', 'plot_helper.py')
 const CHECK_NOTES = path.join(ASSETS_DIR, 'python', 'check_notes.py')
+const SUBMIT_FEEDBACK = path.join(ASSETS_DIR, 'python', 'submit_feedback.py')
 
 const errors = []
 
@@ -50,9 +51,24 @@ if (diskRefs.length > 0 || linkedRefs.length > 0) {
   errors.push(`references/ 已裁撤归位，不应残留表征文件或链接: disk=${diskRefs.join(',')} vs linked=${linkedRefs.join(',')}`)
 }
 
+if (studyRaw.includes('单点小问题')) {
+  errors.push('assets/skills/study/SKILL.md 不应残留违背 ADR-02 的“单点小问题”豁免分流表述')
+}
+for (const docFile of [
+  STUDY_MD,
+  path.join(WORKFLOWS_DIR, 'archiving.md'),
+  path.join(ROOT, 'README.md'),
+]) {
+  const txt = fs.readFileSync(docFile, 'utf-8')
+  if (txt.includes('洗稿')) {
+    errors.push(`${path.relative(ROOT, docFile)} 不应残留“洗稿”措辞，请统一为“整理”`)
+  }
+}
+
 for (const reqFile of [
   PLOT_HELPER,
   CHECK_NOTES,
+  SUBMIT_FEEDBACK,
   path.join(ASSETS_DIR, 'python', 'pyproject.toml'),
   path.join(ASSETS_DIR, 'python', 'uv.lock'),
   path.join(ASSETS_DIR, 'icon.svg'),

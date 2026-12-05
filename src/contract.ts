@@ -11,6 +11,7 @@ export interface BlueprintCardItem {
   readonly summary: string
   readonly isCore: boolean
   readonly status: CardStatus
+  readonly statusText?: string | undefined
   readonly probeStatus?: ProbeStatus | undefined
   readonly probeReason?: string | undefined
   readonly takeaway?: string | undefined
@@ -20,6 +21,7 @@ export interface BlueprintCardItem {
 export interface BlueprintView {
   readonly key: string
   readonly source: 'session' | 'workspace'
+  readonly notesDir?: string | undefined
   readonly topicTitle: string
   readonly material: string
   readonly depthMode: string

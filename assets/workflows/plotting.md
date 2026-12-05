@@ -15,7 +15,7 @@
 
 1. **内置底座接口与构图**：`study_render_plot` 沙箱已预导入 `numpy as np`、`matplotlib.pyplot as plt`、`plot_helper as ph`；内置 `COLORS`、`BWR_CMAP`、`SEQ_CMAP`、`new_fig()`、`new_subplots(r,c)`、`new_3d_fig()`、`new_diagram()`、`vec2d`、`vec3d_drop`、`draw_box`、`flow_arrow`、`heatmap`、`note_box`、`label_point`；按内容自由选用内置原语（如 `new_diagram / draw_box / flow_arrow`）或原生 `fig, ax` 构图，框图简明清晰、不超前塞入未讲概念，末尾将画布赋给 `fig` 即自动碰撞自检并文字转曲导出精简 `.svg`。
 2. **脚本算准真值与自检**：数值曲线与几何矢量图在 `plotCode` 中由原式算出坐标、方向和特征点，并对关键正负、几何关系或极值特征点加 `assert` 自检，不凭心算手填方向或区域标签；缺 `uv` 时提示用户先安装 `uv`。
-3. **碰撞复核与回退**：工具返回 `[plot_helper 自检提示]` 碰撞、穿框或图例重叠提醒时调坐标或精简文案重跑，常规图免读图检查；若反复受阻难以排净，及时改拆简图、换数表或交用户定夺。
+3. **碰撞复核与回退**：常规二维图无告警时免读图检查；三维图（跳过像素防撞）或工具返回 `[plot_helper 自检提示]` 碰撞、穿框、图例重叠提醒时，调坐标或精简文案重跑；若反复受阻难以排净，及时改拆简图、换数表或交用户定夺。
 
 ---
 

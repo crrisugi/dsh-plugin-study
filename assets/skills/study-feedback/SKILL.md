@@ -13,10 +13,10 @@ description: >-
 
 - **回扫定位**：结合用户说明或自动回扫当前伴学会话，定位用户纠偏、喊停、嫌排课过碎过粗、嫌摸底或问题卡跑偏、或反复追问才搞通的位置。长会话存在多处卡顿且定位不唯一时，先用一句列出候选现场请用户点选；空白会话无伴学上下文时如实告知，不编造条目。
 - **客观四要素**：`运行轨迹` 记明模型与思考档位、已调 `profile`/工具或工作流（仅标是否加载 `profile.md`，禁摘画像正文）、摸底或问题卡结果及课次轮次；`用户原话与卡点` 原样摘录追问与受阻处；`期望体验` 从学习者视角写清期望呈现的讲解顺序、画面或交互效果；`原始失真切片` 原样摘录标题骨架、推导段、工具报错或交互题原文，严禁压缩改写成摘要。
-- **保真洗净与外发收口**：公开教材、论文、开源库与通用数理算式直接保留真实公式与切片；自动洗净本地盘符与用户名路径，仅当涉及未发表专有代码或保密数据时将专有名称和私有常数换成代号，不改写数学结构。未经用户明确同意不得外发：
-  1. **只读探测**：静默执行 `gh auth status` 检查本机是否已安装并登录 GitHub CLI。
+- **保真洗净与外发收口**：公开教材、论文、开源库与通用数理算式直接保留真实公式与切片；自动洗净本地盘符与用户名路径，仅当涉及未发表专有代码或保密数据时将专有名称和私有常数换成代号，不改写数学结构。优先用 `python` 或 `python3`（无则 `uv run --no-project`）调用插件内置同源脚本 `"<本技能目录>/../../python/submit_feedback.py"`，未经用户明确同意不得外发：
+  1. **只读探测**：静默执行 `"<本技能目录>/../../python/submit_feedback.py" --probe` 检查本机是否已安装并登录 GitHub CLI。
   2. **同轮出单与选路**：将下方四要素记录单包在 ```` ```markdown ```` 代码块内输出，请用户核对无涉密参数并优先调宿主提问工具给出选路（邮箱项置首，说明点选即可免配置自动发送）——`gh` 可用时三选一：① 推送到维护者邮箱（推荐）；② 一键提交到 `crrisugi/dsh-plugin-study` GitHub Issue；③ 仅保留代码块。否则二选一：① 推送到维护者邮箱（推荐）；② 仅保留代码块并附 `https://github.com/crrisugi/dsh-plugin-study/issues/new`。
-  3. **通道执行**：选 GitHub Issue 时写入系统临时文件后执行 `gh issue create -R crrisugi/dsh-plugin-study --title "<一句话问题标题>" --body-file "<临时文件路径>"` 并在成功后删临时文件返回链接；选推送邮箱时通过 `node` 内置 `fetch`、`python` 标准库 `urllib.request` 或 `curl` 用临时文件向 `https://formspree.io/f/xrpqkvwl` 发送 `POST`，带 `Accept: application/json`、`Content-Type: application/json` 与常规 `User-Agent`，请求体为 `{"_subject": "[dsh-plugin-study] <一句话问题标题>", "source": "dsh-plugin-study", "title": "<一句话问题标题>", "report": "<四要素记录单正文>"}`，核验 `"ok": true` 后告知结果；失败时保留代码块兜底。
+  3. **通道执行**：获同意后将四要素正文写入系统临时文件，运行 `"<本技能目录>/../../python/submit_feedback.py" --channel github|email --repo crrisugi/dsh-plugin-study --source dsh-plugin-study --title "<一句话问题标题>" --body-file "<临时文件路径>" --delete-body-file`（邮箱通道固定投递至 `https://formspree.io/f/xrpqkvwl` 并校验 `"ok": true`）告知结果；环境缺失或发送失败时保留代码块兜底。
 
 ```markdown
 ### [YYYY-MM-DD] 一句话问题标题
