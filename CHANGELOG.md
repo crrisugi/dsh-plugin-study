@@ -2,6 +2,15 @@
 
 All notable changes to `dsh-plugin-study` will be documented in this file.
 
+## [0.7.5] - 2026-12-06
+
+### Changed
+- **同步 `study` 伴学规程至 `v0.7.5`（维持 `37` 行主干与 `48` 行 `long-corpus.md` 零增行，完整保留 `study_read_workflow`、`study_render_plot`、`study_sync_blueprint` 与右侧栏抽屉联动）**：
+  - **全场景复习对齐与续学摸底合流**：`assets/skills/study/SKILL.md` 与 `assets/workflows/long-corpus.md` 明确续课按原进度推进；复习范围或方式未明且影响本轮安排时先简短对齐，否则直接推进；续学前复习先核对待学原件前置，相关核验直接与续学摸底合流；
+  - **封存盘、总图与卡点池边界**：复习按需核验，默认不改封存盘（长卷纯重温不改总图状态，进入新单元伴学时再标为“进行中”）；影响续学的学情归入本次进行中 `00`（未建则排计划时写入）；检测与旁路刷新限定“进行中 `00`”，并将“单纯遗忘”排除在 `~/.study/friction_pool.md` 入池范围之外。
+- **开箱零配置说明与个人认知画像引导补齐（`README.md`）**：
+  - 补充零配置即用说明、四类 `/study` 触发示例、`~/.study/profile.md` 去学科壳参考样例及利用普通对话提炼 `~/.study/friction_pool.md` 的现成提示词。
+
 ## [0.7.4] - 2026-12-05
 
 ### Added
