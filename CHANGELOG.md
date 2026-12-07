@@ -2,6 +2,18 @@
 
 All notable changes to `dsh-plugin-study` will be documented in this file.
 
+## [0.7.6] - 2026-12-07
+
+### Added
+- **常规安装与运行问题反馈模板（`.github/ISSUE_TEMPLATE/bug_report.md`）**：新增免运行 `/study-feedback` 会话即可提报的常规安装、抽屉加载与环境报错模板；`assets/python/check_notes.py` 同步新增无法识别计划行时的异常蓝图核对提醒。
+
+### Changed
+- **同源伴学规程精修、单课体量拆细与判题取证加固（`assets/skills/`、`assets/workflows/`）**：
+  - **去内部代号与拆短句**：移除 `1° / 1.1 / 2° / 封存盘 / 双池盲写` 等内部代号并将长复合句拆为职责单一的短条目（完整保留 `study_read_workflow`、`study_render_plot`、`study_sync_blueprint` 与右侧栏抽屉联动）；
+  - **单课体量拆细与归档课号对齐**：排课与开讲前将必要铺垫计入单课范围，跨度过大时在能独立收口处拆细本课并同步蓝图与抽屉；未跟上且原课容量过大时支持就地独立收口、余下另排紧邻课次；`archiving.md` 补入导出前规范非标准课号格式；
+  - **设题质量与证据判准**：明确问题卡聚焦条件扰动、似是而非误推辨析与代码输出预测，合入“只按学习者实际说出的内容判准，未说出的前提严禁代补计入已验实底座，不用客套夸赞代替判断”边界；`plotting.md` 补齐缺 `uv` 环境免中断授课降级路径；`study-feedback` 透明披露 Formspree 私密转发与公开 GitHub Issue 可见性差异。
+- **清理同源 Python 脚本残留退出钩子（`assets/python/plot_helper.py`、`check_notes.py`）**：摘除两份脚本末尾无用的 `_notify_update()` `atexit` 空转代码，保持沙箱绘图与归档体检 100% 纯离线。
+
 ## [0.7.5] - 2026-12-06
 
 ### Changed

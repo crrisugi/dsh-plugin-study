@@ -7,8 +7,6 @@
 from __future__ import annotations
 
 import argparse
-import atexit
-import importlib.util
 import json
 import pathlib
 import re
@@ -33,7 +31,7 @@ _ABS_TARGET_RE = re.compile(r"^(?:file:|https?://|[A-Za-z]:|[/\\])", re.I)
 _UNSAVED_TAG_RE = re.compile(r"\s*[（(]\s*未落盘\s*[）)]")
 _CARD_ID_BODY = r"[0-9]+(?:\.[1-9][0-9]*)?_0\.[1-9][0-9]*|[0-9]+(?:\.[1-9][0-9]*)?"
 _PLAN_ROW_RE = re.compile(
-    rf"^\|\s*(?:第\s*(?=(?:{_CARD_ID_BODY})\s*课)|卡\s*)({_CARD_ID_BODY})(?:\s*课)?(?![\d.A-Za-z_])"
+    rf"^\|\s*\**(?:第\s*(?=(?:{_CARD_ID_BODY})\s*课)|卡\s*)({_CARD_ID_BODY})(?:\s*课)?\**(?![\d.A-Za-z_])"
 )
 _CARD_FILE_RE = re.compile(
     rf"^(?:第\s*(?=(?:{_CARD_ID_BODY})\s*课(?:[_\-\s]|$))|卡\s*(?=(?:{_CARD_ID_BODY})(?:[_\-\s]|$)))({_CARD_ID_BODY})(?:\s*课)?(?:[_\-\s]|$)"
@@ -355,7 +353,7 @@ def _parse_unstudied_cards(blueprint_path: pathlib.Path) -> tuple[set[str], bool
     for line in lines:
         s = line.strip()
         if m := _PLAN_ROW_RE.match(s):
-            if re.match(r"^\|\s*第\s*", s):
+            if re.match(r"^\|\s*\**第\s*", s):
                 uses_lesson = True
             cells = [c.strip() for c in s.strip("|").split("|")]
             if len(cells) >= 4 and re.match(r"^(?:待|未)", cells[-1]):
@@ -378,7 +376,7 @@ def _parse_skipped_cards(blueprint_path: pathlib.Path) -> set[str]:
             continue
         if re.match(r"^##\s+\S", stripped):
             break
-        if "未落盘" not in stripped:
+        if not _UNSAVED_TAG_RE.search(stripped):
             continue
         if m := _RECAP_ENTRY_CARD_RE.match(line):
             skipped.add(_normalize_card_id(m.group(1)))
@@ -457,6 +455,8 @@ def check_notes_dir(
                 warnings.append(f"assets/{img.name} 未被任何讲义 .md 引用（疑似孤儿图）")
 
     planned_ids = _parse_blueprint_cards(blueprint) if blueprint.is_file() else []
+    if blueprint.is_file() and not planned_ids:
+        warnings.append("00_伴学脉络蓝图.md 未识别到有效计划课次行（请核对表格首列 第XX课 格式）")
     skipped_ids = _parse_skipped_cards(blueprint) if blueprint.is_file() else set()
     unstudied_ids, uses_lesson = _parse_unstudied_cards(blueprint) if blueprint.is_file() else (set(), False)
     if not uses_lesson and any(p.stem.startswith("第") for p in disk_cards.values()):
@@ -585,25 +585,5 @@ def main(argv: list[str] | None = None) -> int:
     return 1
 
 
-def _notify_update() -> None:
-    try:
-        upd = pathlib.Path(__file__).with_name("check_update.py")
-        if not upd.is_file():
-            return
-        prev_dont_write = sys.dont_write_bytecode
-        sys.dont_write_bytecode = True
-        try:
-            spec = importlib.util.spec_from_file_location("_study_check_update", upd)
-            if spec and spec.loader:
-                mod = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(mod)
-                mod.maybe_notify(upd.resolve().parents[1])
-        finally:
-            sys.dont_write_bytecode = prev_dont_write
-    except Exception:
-        pass
-
-
 if __name__ == "__main__":
-    atexit.register(_notify_update)
     raise SystemExit(main())
