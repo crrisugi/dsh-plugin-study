@@ -2,8 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { BlueprintCardItem, BlueprintView, CardDetailView, UpdateInfo } from '../contract.js'
 import { fetchArchivedCard, fetchStudyOverview, fetchSvgPreview } from './api.js'
 import { CardPreview } from './card-preview.js'
+import { subscribeStudyRefresh } from './refresh-bus.js'
 import { svgToSafeDataUrl } from './sanitize-svg.js'
+import { SvgLightbox } from './svg-lightbox.js'
 import { useCurrentSessionId } from './use-session.js'
+
+const POLL_INTERVAL_MS = 30_000
 
 const UPDATE_SNOOZE_KEY = 'dsh-plugin-study:update-snooze-until'
 const UPDATE_SNOOZE_MS = 7 * 24 * 60 * 60 * 1000
@@ -32,6 +36,8 @@ export interface StudyBlueprintTabProps {
   readonly uiSession: unknown
   readonly onOpenChat?: (() => void) | undefined
   readonly onOpenWorkspaceFile?: ((sessionId: string, relPosixPath: string) => boolean) | undefined
+  readonly canDirectSend?: boolean | undefined
+  readonly onSendPrompt?: ((sessionId: string, prompt: string) => Promise<boolean> | boolean) | undefined
 }
 
 function statusLabel(card: BlueprintCardItem): { text: string; cls: string } {
@@ -72,7 +78,10 @@ export function StudyBlueprintTab(props: StudyBlueprintTabProps): ReactNode {
   const [error, setError] = useState<string | null>(null)
   const [cardDetail, setCardDetail] = useState<CardDetailView | null>(null)
   const [previewSvg, setPreviewSvg] = useState<{ name: string; dataUrl: string } | null>(null)
+  const [lightbox, setLightbox] = useState<{ title: string; src: string } | null>(null)
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
+  const [sentKey, setSentKey] = useState<string | null>(null)
+  const [sendingKey, setSendingKey] = useState<string | null>(null)
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null)
   const [snoozedUntil, setSnoozedUntil] = useState<number>(() => readSnoozeUntil())
 
@@ -85,6 +94,7 @@ export function StudyBlueprintTab(props: StudyBlueprintTabProps): ReactNode {
     svgReqSeqRef.current += 1
     setCardDetail(null)
     setPreviewSvg(null)
+    setLightbox(null)
     setError(null)
   }, [sessionId])
 
@@ -109,6 +119,30 @@ export function StudyBlueprintTab(props: StudyBlueprintTabProps): ReactNode {
     } catch {
       setError(`复制“${text}”失败，请手动输入。`)
     }
+  }
+
+  const handleQuickAction = async (key: string, text: string) => {
+    if (sendingKey) return
+    if (props.canDirectSend && props.onSendPrompt && sessionId) {
+      setSendingKey(key)
+      setError(null)
+      try {
+        const ok = await props.onSendPrompt(sessionId, text)
+        if (ok) {
+          setSentKey(key)
+          setTimeout(() => {
+            setSentKey((prev) => (prev === key ? null : prev))
+          }, 1500)
+          props.onOpenChat?.()
+          return
+        }
+      } catch {
+        // Fall through to clipboard fallback when direct send fails
+      } finally {
+        setSendingKey((prev) => (prev === key ? null : prev))
+      }
+    }
+    await handleCopyPrompt(key, text)
   }
 
   const refresh = useCallback(async () => {
@@ -138,9 +172,22 @@ export function StudyBlueprintTab(props: StudyBlueprintTabProps): ReactNode {
     void refresh()
     const timer = setInterval(() => {
       void refresh()
-    }, 6000)
-    return () => clearInterval(timer)
-  }, [refresh])
+    }, POLL_INTERVAL_MS)
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null
+    const unsubscribe = subscribeStudyRefresh((targetSid) => {
+      if (targetSid && sessionId && targetSid !== sessionId) return
+      if (debounceTimer) clearTimeout(debounceTimer)
+      debounceTimer = setTimeout(() => {
+        debounceTimer = null
+        void refresh()
+      }, 120)
+    })
+    return () => {
+      clearInterval(timer)
+      if (debounceTimer) clearTimeout(debounceTimer)
+      unsubscribe()
+    }
+  }, [refresh, sessionId])
 
   const activeBlueprint = useMemo(
     () => blueprints.find((b) => b.key === selectedKey) ?? blueprints[0] ?? null,
@@ -220,6 +267,7 @@ export function StudyBlueprintTab(props: StudyBlueprintTabProps): ReactNode {
               setSelectedKey(e.target.value)
               setCardDetail(null)
               setPreviewSvg(null)
+              setLightbox(null)
             }}
           >
             {blueprints.map((b) => (
@@ -285,7 +333,7 @@ export function StudyBlueprintTab(props: StudyBlueprintTabProps): ReactNode {
       ) : null}
 
       {error ? (
-        <div className="dsh-study-section" style={{ borderColor: '#dc2626', color: '#dc2626' }}>
+        <div className="dsh-study-section dsh-study-error-box">
           读取失败：{error}
         </div>
       ) : null}
@@ -404,16 +452,34 @@ export function StudyBlueprintTab(props: StudyBlueprintTabProps): ReactNode {
                             <button
                               type="button"
                               className="dsh-study-btn dsh-study-btn-primary"
-                              onClick={() => void handleCopyPrompt(`${card.id}:quiz`, '1')}
+                              disabled={sendingKey !== null}
+                              onClick={() => void handleQuickAction(`${card.id}:quiz`, '1')}
                             >
-                              {copiedKey === `${card.id}:quiz` ? '已复制「1」' : '复制「1 弹问题卡」'}
+                              {sendingKey === `${card.id}:quiz`
+                                ? '发送中…'
+                                : sentKey === `${card.id}:quiz`
+                                  ? '已发送「1」'
+                                  : copiedKey === `${card.id}:quiz`
+                                    ? '已复制「1」'
+                                    : props.canDirectSend && sessionId
+                                      ? '发送「1 弹问题卡」'
+                                      : '复制「1 弹问题卡」'}
                             </button>
                             <button
                               type="button"
                               className="dsh-study-btn"
-                              onClick={() => void handleCopyPrompt(`${card.id}:skip`, '2')}
+                              disabled={sendingKey !== null}
+                              onClick={() => void handleQuickAction(`${card.id}:skip`, '2')}
                             >
-                              {copiedKey === `${card.id}:skip` ? '已复制「2」' : '复制「2 进下一课」'}
+                              {sendingKey === `${card.id}:skip`
+                                ? '发送中…'
+                                : sentKey === `${card.id}:skip`
+                                  ? '已发送「2」'
+                                  : copiedKey === `${card.id}:skip`
+                                    ? '已复制「2」'
+                                    : props.canDirectSend && sessionId
+                                      ? '发送「2 进下一课」'
+                                      : '复制「2 进下一课」'}
                             </button>
                           </>
                         ) : null}
@@ -448,7 +514,10 @@ export function StudyBlueprintTab(props: StudyBlueprintTabProps): ReactNode {
                   关闭
                 </button>
               </div>
-              <CardPreview detail={cardDetail} />
+              <CardPreview
+                detail={cardDetail}
+                onZoomImage={(title, src) => setLightbox({ title, src })}
+              />
             </div>
           ) : null}
 
@@ -468,18 +537,41 @@ export function StudyBlueprintTab(props: StudyBlueprintTabProps): ReactNode {
                 ))}
               </div>
               {previewSvg ? (
-                <div className="dsh-study-svg-box">
-                  <img
-                    src={previewSvg.dataUrl}
-                    alt={previewSvg.name}
-                    style={{ width: '100%', height: 'auto', maxHeight: 260, display: 'block', margin: '0 auto' }}
-                  />
-                </div>
+                <>
+                  <div
+                    className="dsh-study-svg-box dsh-study-zoomable"
+                    onClick={() => setLightbox({ title: previewSvg.name, src: previewSvg.dataUrl })}
+                    title="点击全屏放大查看"
+                  >
+                    <img
+                      src={previewSvg.dataUrl}
+                      alt={previewSvg.name}
+                      style={{ width: '100%', height: 'auto', maxHeight: 260, display: 'block', margin: '0 auto' }}
+                    />
+                  </div>
+                  <div className="dsh-study-svg-toolbar">
+                    <span>点击配图可全屏放大查看细节</span>
+                    <button
+                      type="button"
+                      className="dsh-study-btn"
+                      onClick={() => setLightbox({ title: previewSvg.name, src: previewSvg.dataUrl })}
+                    >
+                      放大查看
+                    </button>
+                  </div>
+                </>
               ) : null}
             </div>
           ) : null}
         </>
       )}
+      {lightbox ? (
+        <SvgLightbox
+          title={lightbox.title}
+          src={lightbox.src}
+          onClose={() => setLightbox(null)}
+        />
+      ) : null}
     </div>
   )
 }

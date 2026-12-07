@@ -2,6 +2,24 @@
 
 All notable changes to `dsh-plugin-study` will be documented in this file.
 
+## [0.7.7] - 2026-12-07
+
+### Added
+- **Web 客户端一键直发、事件驱动刷新、紧凑工具视图与配图全屏灯箱（`src/client/`、`src/tools.ts`、`src/blueprint-store.ts`）**：
+  - **推演课次一键直发 `1 / 2`**：接入 DSH 宿主 `sessions` 会话发送接口，将右侧栏「伴学脉络」推演中卡片的操作按钮由剪贴板复制升级为一键向当前会话直发 `1`（弹问题卡）或 `2`（进下一课），旧版宿主自动优雅回退复制；
+  - **紧凑单行 `tool.call.toolview` 与事件驱动刷新**：为 `study_render_plot` 与 `study_sync_blueprint` 增补轻量 `presentationMeta` 及 `presentCall / presentResult`，在对话流展示零双图刷屏的紧凑工具状态条（含碰撞/归档告警折叠查看与「打开脉络栏」快捷入口），并通过 `uiConversation.events` 与工具完成事件即时触发侧栏刷新（轮询降频至 `30s` 兜底）；
+  - **矢量配图全屏灯箱放大与暗色主题精调**：为侧栏矢量配图清单、回退讲义预览与绘图工具条统一提供零依赖全屏灯箱放大（支持 `Esc` 与遮罩点击关闭，重启回放支持从 `DSH_PLOT_TMP_DIR` 兜底读取临时 SVG），并补齐 `body[data-ds-dark-theme]` 状态色对比度及 `prefers-reduced-motion` 无障碍降级。
+
+### Changed
+- **热路径减法精修、配置外置 `~/.study/config.json` 与审图完整性底线同步（`assets/skills/`、`assets/workflows/`、`README.md`）**：
+  - 同步上游 `study-skill` 声明式减法：将范式反馈四要素写池模板移出 `study/SKILL.md` 常驻热路径（统一归口显式 `/study-feedback`，支持 `~/.study/config.json` 的 `ledger_path` 本地入池），支持读取 `~/.study/config.json` 自定义 `profile_path` 与 `friction_pool_path`；
+  - `assets/workflows/plotting.md` 如实表述为“绘图执行环境”，并合入“严禁为消除几何告警或美化构图擅自删改关键公式、方向关系或教学图元”底线；`scripts/lint-assets.mjs` 新增异构宿主私有微件协议拦截。
+
+### Fixed
+- **热力图 WCAG 对比度、全量归档 `--expect-cards all` 闭环与市场源索引修复（`assets/python/`、`src/tools.ts`、`scripts/generate-market-entry.mjs`）**：
+  - 同步 `plot_helper.py` 热力图 sRGB 线性化与实测对比度选色修复及 `wrap_image_html` 浅底防暗色隐身加固；
+  - 同步 `check_notes.py` 新增 `--expect-cards all`，并在 `study_sync_blueprint` 开启 `verifyArchive: true` 全量导出时默认传入 `all` 堵住缺课假绿漏洞；清理 `pyproject.toml` 残留项并修复 `generate-market-entry.mjs` 未打 Tag 时的版本回退条件。
+
 ## [0.7.6] - 2026-12-07
 
 ### Added

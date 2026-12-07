@@ -5,6 +5,7 @@ import * as path from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import {
+  DSH_PLOT_TMP_DIR,
   extractCardTokenFromId,
   isSafeWorkspaceRealpath,
   parseRecapInfo,
@@ -19,6 +20,8 @@ import {
 } from './contract.js'
 import { resolveAssetsDir } from './skills.js'
 
+export { DSH_PLOT_TMP_DIR }
+
 export interface ToolsServiceLike {
   register(tool: ToolDefinition): () => void
 }
@@ -26,8 +29,6 @@ export interface ToolsServiceLike {
 export interface WorkingDirectoryServiceLike {
   ensure(agent: unknown, signal?: AbortSignal): Promise<string>
 }
-
-export const DSH_PLOT_TMP_DIR = path.join(os.tmpdir(), 'dsh-plugin-study-plots')
 
 function sessionOf(exec: unknown): string {
   const agent = (exec as { agent?: { id?: unknown } } | undefined)?.agent
@@ -113,7 +114,6 @@ function runUvPython(projectDir: string, scriptPath: string, signal?: AbortSigna
     ...process.env,
     PYTHONDONTWRITEBYTECODE: '1',
     PYTHONUTF8: '1',
-    STUDY_NO_UPDATE_CHECK: '1',
     UV_PROJECT_ENVIRONMENT: path.join(os.tmpdir(), 'dsh-plugin-study-uv-venv'),
   }
   return runProcess('uv', ['run', '--project', projectDir, scriptPath], env, signal)
@@ -128,7 +128,6 @@ async function runStdlibPython(
     ...process.env,
     PYTHONDONTWRITEBYTECODE: '1',
     PYTHONUTF8: '1',
-    STUDY_NO_UPDATE_CHECK: '1',
   }
   const candidates: Array<{ cmd: string; args: string[] }> =
     process.platform === 'win32'
@@ -249,6 +248,19 @@ export function createStudyTools(opts: {
       },
       render: (_args, value) => [{ type: 'text', text: value.content }],
     },
+    presentCall: (args) => {
+      const wf = typeof (args as { workflow?: unknown } | null)?.workflow === 'string'
+        ? (args as { workflow: string }).workflow
+        : '专项规程'
+      return { card: 'generic', kind: 'read', title: `读取伴学规程：${wf}` }
+    },
+    presentResult: (args, result) => {
+      if (result.isError) return undefined
+      const wf = typeof (args as { workflow?: unknown } | null)?.workflow === 'string'
+        ? (args as { workflow: string }).workflow
+        : '专项规程'
+      return { card: 'generic', title: `已加载伴学规程：${wf}` }
+    },
     isConcurrencySafe: () => true,
     execute: async (args) => {
       const workflow = args.workflow as WorkflowTopic
@@ -310,6 +322,43 @@ export function createStudyTools(opts: {
         }
         return [{ type: 'text', text: lines.join('\n\n') }]
       },
+      presentationMeta: (args, value) => {
+        const rawCaption = typeof args.caption === 'string' ? args.caption.trim() : ''
+        const caption = rawCaption || '伴学矢量配图'
+        const displayPath = String(value.path ?? '')
+        const assetName = path.posix.basename(displayPath.replace(/\\/g, '/'))
+        const warnList = Array.isArray(value.warnings) ? value.warnings.map(String) : []
+        return {
+          dshStudyPlot: {
+            version: 1,
+            assetName,
+            caption,
+            path: displayPath,
+            bytes: Number(value.bytes ?? 0),
+            warnings: warnList,
+          },
+        }
+      },
+    },
+    presentCall: (args) => {
+      const rawCaption = typeof (args as { caption?: unknown } | null)?.caption === 'string'
+        ? (args as { caption: string }).caption.trim()
+        : ''
+      return {
+        card: 'generic',
+        kind: 'execute',
+        title: rawCaption ? `绘制科学配图：${rawCaption}` : '绘制科学配图',
+      }
+    },
+    presentResult: (args, result) => {
+      if (result.isError) return undefined
+      const rawCaption = typeof (args as { caption?: unknown } | null)?.caption === 'string'
+        ? (args as { caption: string }).caption.trim()
+        : ''
+      return {
+        card: 'generic',
+        title: rawCaption ? `已生成科学配图：${rawCaption}` : '已生成科学配图',
+      }
     },
     execute: async (args, exec) => {
       const sessionId = sessionOf(exec)
@@ -445,7 +494,7 @@ export function createStudyTools(opts: {
       expectCards: {
         type: 'array',
         items: { type: 'string' },
-        description: '导出独立讲义时承诺落盘的课次列表（如 ["第 01 课", "第 03 课"]；部分导出核心课次时必填）。',
+        description: '导出独立讲义时承诺落盘的课次列表（全量导出传 ["all"]，部分导出核心课次传如 ["第 01 课", "第 03 课"]）。',
       },
       cards: {
         type: 'array',
@@ -512,6 +561,41 @@ export function createStudyTools(opts: {
             : base
         return [{ type: 'text', text }]
       },
+      presentationMeta: (args, value) => {
+        const topicTitle = typeof args.topicTitle === 'string' && args.topicTitle.trim()
+          ? args.topicTitle.trim()
+          : '伴学课题'
+        const warnList = Array.isArray(value.warnings) ? value.warnings.map(String) : []
+        return {
+          dshStudySync: {
+            version: 1,
+            topicTitle,
+            syncedCards: Number(value.syncedCards ?? 0),
+            activeCard: String(value.activeCard ?? ''),
+            warnings: warnList,
+          },
+        }
+      },
+    },
+    presentCall: (args) => {
+      const topic = typeof (args as { topicTitle?: unknown } | null)?.topicTitle === 'string'
+        ? (args as { topicTitle: string }).topicTitle.trim()
+        : ''
+      return {
+        card: 'generic',
+        kind: 'other',
+        title: topic ? `同步伴学脉络：${topic}` : '同步伴学脉络',
+      }
+    },
+    presentResult: (args, result) => {
+      if (result.isError) return undefined
+      const topic = typeof (args as { topicTitle?: unknown } | null)?.topicTitle === 'string'
+        ? (args as { topicTitle: string }).topicTitle.trim()
+        : '伴学脉络'
+      return {
+        card: 'generic',
+        title: `已同步伴学脉络：${topic}`,
+      }
     },
     execute: async (args, exec) => {
       const sessionId = sessionOf(exec)
@@ -590,13 +674,14 @@ export function createStudyTools(opts: {
                 .filter((c) => Boolean(c.archivedName && c.archivedName.trim()))
                 .map((c) => c.id)
             } else {
-              derivedExpect = view.cards
+              const doneIds = view.cards
                 .filter((c) => {
                   if (c.status !== 'done') return false
                   const tok = extractCardTokenFromId(c.id)
                   return !(tok && skippedTokens.has(tok))
                 })
                 .map((c) => c.id)
+              derivedExpect = args.verifyArchive ? ['all', ...doneIds] : doneIds
             }
           }
           warnings = await runArchiveCheckNotes({

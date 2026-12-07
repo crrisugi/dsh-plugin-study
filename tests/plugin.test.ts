@@ -4,13 +4,17 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { promisify } from 'node:util'
+import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { registerStudyApi } from '../src/api.js'
 import { BlueprintStore, isSafeWorkspaceRealpath, parseBlueprintMarkdown } from '../src/blueprint-store.js'
 import { CardPreview } from '../src/client/card-preview.js'
-import { buildSessionFileAddress } from '../src/client/index.js'
+import { buildSessionFileAddress, sendPromptThroughSessions } from '../src/client/index.js'
+import { notifyStudyRefresh, subscribeStudyRefresh } from '../src/client/refresh-bus.js'
 import { svgToSafeDataUrl } from '../src/client/sanitize-svg.js'
+import { SvgLightbox } from '../src/client/svg-lightbox.js'
+import { StudyPlotToolView, StudySyncToolView } from '../src/client/tool-views.js'
 import { WORKFLOW_TOPICS } from '../src/contract.js'
 import { loadBundledSkills, parseSkillMarkdown } from '../src/skills.js'
 import { createStudyTools, DSH_PLOT_TMP_DIR } from '../src/tools.js'
@@ -966,6 +970,22 @@ describe('hardened blueprint isolation, check_notes single-source, client safety
         expect(partialOk.warnings).toBeUndefined()
         const copiedStat = await fs.stat(path.join(topicDir, 'assets', stagedSvgName))
         expect(copiedStat.size).toBeGreaterThan(20)
+
+        // 3) Full export (verifyArchive: true without partial expectCards) enforces 'all' blueprint completed lessons
+        const fullMissing = (await syncTool.execute(
+          {
+            topicTitle: '选课归档测试',
+            notesDir: './学习伴学/选课归档',
+            coreProblem: '核对全量导出缺课拦截',
+            currentCardId: '',
+            verifyArchive: true,
+            cards: [
+              { id: '第 2 课', title: '核心机制', summary: '重点推导', status: 'done', archivedName: '第02课_核心机制.md' },
+            ],
+          },
+          { agent: { id: 's-partial' } } as never,
+        )) as { warnings?: string[] }
+        expect(fullMissing.warnings?.join('\n')).toContain('第 01 课 尚未落盘')
       } finally {
         await fs.rm(stagedTempPath, { force: true })
       }
@@ -1038,5 +1058,129 @@ describe('hardened blueprint isolation, check_notes single-source, client safety
     expect(marketDoc.format).toBe(1)
     expect(marketDoc.plugins[0]).not.toHaveProperty('dist-tags')
     expect(marketDoc.plugins[0]?.versions.length).toBeGreaterThanOrEqual(1)
+  })
+
+  it('projects compact tool presentationMeta, direct session prompt sender, refresh bus, and SVG lightbox without duplicate inline charts', async () => {
+    const store = new BlueprintStore()
+    const tools = createStudyTools({ store })
+    const plotTool = tools.find((t) => t.name === 'study_render_plot')!
+    const syncTool = tools.find((t) => t.name === 'study_sync_blueprint')!
+    const readTool = tools.find((t) => t.name === 'study_read_workflow')!
+
+    expect(readTool.presentCall?.({ workflow: 'plotting' })).toMatchObject({
+      card: 'generic',
+      kind: 'read',
+      title: '读取伴学规程：plotting',
+    })
+
+    const plotMeta = plotTool.output.presentationMeta?.(
+      { caption: '相量叠加矢量图' },
+      {
+        path: 'C:/tmp/dsh-plugin-study-plots/study_plot_demo.svg',
+        bytes: 4096,
+        markdownImage: '![相量叠加矢量图](C:/tmp/dsh-plugin-study-plots/study_plot_demo.svg)',
+        warnings: ['图内文字重叠'],
+      },
+    ) as { dshStudyPlot?: Record<string, unknown> }
+    expect(plotMeta.dshStudyPlot).toMatchObject({
+      version: 1,
+      assetName: 'study_plot_demo.svg',
+      caption: '相量叠加矢量图',
+      bytes: 4096,
+      warnings: ['图内文字重叠'],
+    })
+
+    const syncMeta = syncTool.output.presentationMeta?.(
+      { topicTitle: '傅里叶光学' },
+      { syncedCards: 3, activeCard: '第 02 课', warnings: [] },
+    ) as { dshStudySync?: Record<string, unknown> }
+    expect(syncMeta.dshStudySync).toMatchObject({
+      version: 1,
+      topicTitle: '傅里叶光学',
+      syncedCards: 3,
+      activeCard: '第 02 课',
+      warnings: [],
+    })
+
+    // Compact toolview renders status + zoom affordance WITHOUT duplicating large inline <img>/<svg> in chat
+    const plotHtml = renderToStaticMarkup(
+      createElement(StudyPlotToolView, {
+        phase: 'done',
+        sessionId: 'sess-ui',
+        block: { meta: plotMeta },
+      }),
+    )
+    expect(plotHtml).toContain('相量叠加矢量图')
+    expect(plotHtml).toContain('4.0 KB')
+    expect(plotHtml).toContain('自检提醒 1')
+    expect(plotHtml).toContain('放大查看')
+    expect(plotHtml).not.toContain('<img')
+    expect(plotHtml).not.toContain('<svg')
+
+    const syncHtml = renderToStaticMarkup(
+      createElement(StudySyncToolView, {
+        phase: 'done',
+        sessionId: 'sess-ui',
+        block: { meta: syncMeta },
+        onOpenStudyTab: () => {},
+      }),
+    )
+    expect(syncHtml).toContain('傅里叶光学')
+    expect(syncHtml).toContain('第 02 课（共 3 课）')
+    expect(syncHtml).toContain('打开脉络栏')
+
+    // Lightbox modal markup
+    const lbHtml = renderToStaticMarkup(
+      createElement(SvgLightbox, {
+        title: '全屏测试图',
+        src: 'data:image/svg+xml;base64,PHN2Zy8+',
+        onClose: () => {},
+      }),
+    )
+    expect(lbHtml).toContain('role="dialog"')
+    expect(lbHtml).toContain('全屏测试图')
+    expect(lbHtml).toContain('关闭 (Esc)')
+
+    // Direct session prompt sender + graceful fallback
+    const sent: Array<{ sid: string; text: string }> = []
+    const ok = await sendPromptThroughSessions(
+      {
+        scope: (sid) => ({
+          get: () => ({
+            send: async (prompt) => {
+              sent.push({ sid, text: prompt })
+            },
+          }),
+        }),
+      },
+      'sess-42',
+      '1',
+    )
+    expect(ok).toBe(true)
+    expect(sent).toEqual([{ sid: 'sess-42', text: '1' }])
+    expect(await sendPromptThroughSessions(undefined, 'sess-42', '1')).toBe(false)
+
+    // Event-driven refresh bus
+    const refreshed: Array<string | undefined> = []
+    const unsub = subscribeStudyRefresh((sid) => refreshed.push(sid))
+    notifyStudyRefresh('sess-42')
+    unsub()
+    notifyStudyRefresh('sess-ignored')
+    expect(refreshed).toEqual(['sess-42'])
+
+    // Session replay fallback reads unarchived temp SVG from DSH_PLOT_TMP_DIR
+    await fs.mkdir(DSH_PLOT_TMP_DIR, { recursive: true })
+    const replaySvgName = `study_replay_${Date.now()}.svg`
+    const replaySvgPath = path.join(DSH_PLOT_TMP_DIR, replaySvgName)
+    await fs.writeFile(replaySvgPath, '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg>\n', 'utf-8')
+    try {
+      const recovered = await store.readSvgAsset({
+        key: 'session:fresh-after-restart',
+        assetName: replaySvgName,
+      })
+      expect(recovered).toContain('<svg')
+    } finally {
+      await fs.rm(replaySvgPath, { force: true })
+    }
   })
 })

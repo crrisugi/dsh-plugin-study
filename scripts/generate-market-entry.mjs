@@ -85,8 +85,8 @@ function collectVersionEntries() {
     // Fallback when run outside a git repository
   }
 
-  // Ensure current package.json version is always present and reflects HEAD when untagged or ahead
-  if (!byVersion.has(pkg.version)) {
+  // Fallback to current package.json version at HEAD only when no release tags exist (e.g., shallow/tagless clone)
+  if (byVersion.size === 0) {
     byVersion.set(pkg.version, {
       version: pkg.version,
       publishTimestamp: headTimestamp,

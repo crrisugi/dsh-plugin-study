@@ -51,17 +51,16 @@ if (diskRefs.length > 0 || linkedRefs.length > 0) {
   errors.push(`references/ 已裁撤归位，不应残留表征文件或链接: disk=${diskRefs.join(',')} vs linked=${linkedRefs.join(',')}`)
 }
 
-if (studyRaw.includes('单点小问题')) {
-  errors.push('assets/skills/study/SKILL.md 不应残留违背 ADR-02 的“单点小问题”豁免分流表述')
-}
+const foreignProtocolRe = /(?:ArtifactMetadata|<Artifact\s+Directory>|<agent-embed\b)/
 for (const docFile of [
   STUDY_MD,
-  path.join(WORKFLOWS_DIR, 'archiving.md'),
-  path.join(ROOT, 'README.md'),
+  FEEDBACK_MD,
+  ...diskWfs.map((f) => path.join(WORKFLOWS_DIR, f)),
 ]) {
   const txt = fs.readFileSync(docFile, 'utf-8')
-  if (txt.includes('洗稿')) {
-    errors.push(`${path.relative(ROOT, docFile)} 不应残留“洗稿”措辞，请统一为“整理”`)
+  const hit = foreignProtocolRe.exec(txt)
+  if (hit) {
+    errors.push(`${path.relative(ROOT, docFile)} 混入异构宿主私有微件协议: ${hit[0]}`)
   }
 }
 

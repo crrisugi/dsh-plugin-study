@@ -1,7 +1,10 @@
 import * as fsSync from 'node:fs'
 import * as fs from 'node:fs/promises'
+import * as os from 'node:os'
 import * as path from 'node:path'
 import type { BlueprintCardItem, BlueprintView, CardDetailView, CardStatus, ProbeStatus } from './contract.js'
+
+export const DSH_PLOT_TMP_DIR = path.join(os.tmpdir(), 'dsh-plugin-study-plots')
 
 export interface SyncBlueprintInput {
   readonly sessionId: string
@@ -898,6 +901,15 @@ export class BlueprintStore {
             }
           }
         }
+      }
+      const tmpPlotPath = path.join(DSH_PLOT_TMP_DIR, opts.assetName)
+      try {
+        const st = await fs.lstat(tmpPlotPath)
+        if (st.isFile() && !st.isSymbolicLink()) {
+          return await fs.readFile(tmpPlotPath, 'utf-8')
+        }
+      } catch {
+        // Temporary plot absent or already cleaned up
       }
       return null
     }

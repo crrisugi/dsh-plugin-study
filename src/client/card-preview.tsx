@@ -55,8 +55,11 @@ const SVG_IMG_STYLE = {
   margin: '0 auto',
 } as const
 
-export function CardPreview(props: { readonly detail: CardDetailView }): ReactNode {
-  const { detail } = props
+export function CardPreview(props: {
+  readonly detail: CardDetailView
+  readonly onZoomImage?: ((title: string, src: string) => void) | undefined
+}): ReactNode {
+  const { detail, onZoomImage } = props
   const lines = detail.markdown.split(/\r?\n/)
   const blocks: ReactNode[] = []
   const renderedSvgs = new Set<string>()
@@ -201,7 +204,11 @@ export function CardPreview(props: { readonly detail: CardDetailView }): ReactNo
         renderedSvgs.add(assetName)
         blocks.push(
           <figure key={`fig-${keyIdx++}`} className="dsh-study-inline-figure">
-            <div className="dsh-study-svg-box">
+            <div
+              className={onZoomImage ? 'dsh-study-svg-box dsh-study-zoomable' : 'dsh-study-svg-box'}
+              onClick={onZoomImage ? () => onZoomImage(caption, svgDataUrl) : undefined}
+              title={onZoomImage ? '点击放大查看配图' : undefined}
+            >
               <img src={svgDataUrl} alt={caption} style={SVG_IMG_STYLE} />
             </div>
             <figcaption className="dsh-study-figcaption">{caption}</figcaption>
@@ -213,7 +220,10 @@ export function CardPreview(props: { readonly detail: CardDetailView }): ReactNo
             <img
               src={imgDataUrl}
               alt={caption}
-              style={{ maxWidth: '100%', height: 'auto', display: 'block', margin: '0 auto', borderRadius: 6 }}
+              className={onZoomImage ? 'dsh-study-zoomable' : undefined}
+              onClick={onZoomImage ? () => onZoomImage(caption, imgDataUrl) : undefined}
+              title={onZoomImage ? '点击放大查看配图' : undefined}
+              style={{ maxWidth: '100%', height: 'auto', display: 'block', margin: '0 auto', padding: 6, boxSizing: 'border-box', background: '#f8fafc', borderRadius: 6 }}
             />
             <figcaption className="dsh-study-figcaption">{caption}</figcaption>
           </figure>,
@@ -280,7 +290,11 @@ export function CardPreview(props: { readonly detail: CardDetailView }): ReactNo
     if (svgDataUrl) {
       blocks.push(
         <figure key={`extra-fig-${keyIdx++}`} className="dsh-study-inline-figure">
-          <div className="dsh-study-svg-box">
+          <div
+            className={onZoomImage ? 'dsh-study-svg-box dsh-study-zoomable' : 'dsh-study-svg-box'}
+            onClick={onZoomImage ? () => onZoomImage(svgName, svgDataUrl) : undefined}
+            title={onZoomImage ? '点击放大查看配图' : undefined}
+          >
             <img src={svgDataUrl} alt={svgName} style={SVG_IMG_STYLE} />
           </div>
           <figcaption className="dsh-study-figcaption">{svgName}</figcaption>

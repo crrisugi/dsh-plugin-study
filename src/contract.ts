@@ -71,4 +71,21 @@ export interface SvgPreviewResponse {
   readonly svg: string
 }
 
+export interface StudyPlotPresentationMeta {
+  readonly version: 1
+  readonly assetName: string
+  readonly caption: string
+  readonly path: string
+  readonly bytes: number
+  readonly warnings: readonly string[]
+}
+
+export interface StudySyncPresentationMeta {
+  readonly version: 1
+  readonly topicTitle: string
+  readonly syncedCards: number
+  readonly activeCard: string
+  readonly warnings: readonly string[]
+}
+
 export const API_PREFIX = '/study-plugin/api'
